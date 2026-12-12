@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OmniPulse — Ad-Free Video Hub & Android TUI App</title>
+    <meta
+      name="description"
+      content="Ad-free YouTube, Shorts, Music, Instagram Reels, Open-Source Global Search, and the standalone MovieBox-TUI Android APK."
+    />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #09090b;
+        --panel: #111218;
+        --border: rgba(255, 255, 255, 0.1);
+        --text: #f4f4f5;
+        --muted: #a1a1aa;
+        --rose: #f43f5e;
+        --fuchsia: #ec4899;
+        --indigo: #6366f1;
+        --emerald: #34d399;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI,
+          Roboto, sans-serif;
+        background:
+          radial-gradient(circle at 18% 0%, rgba(244, 63, 94, 0.14), transparent 36%),
+          radial-gradient(circle at 82% 10%, rgba(99, 102, 241, 0.14), transparent 34%),
+          var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 28px 20px 72px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        padding-bottom: 24px;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        text-decoration: none;
+        color: inherit;
+      }
+      .brand img {
+        width: 44px;
+        height: 44px;
+      }
+      .brand-title {
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .brand-sub {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .nav-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 11px 18px;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: transform 0.15s ease, opacity 0.15s ease;
+      }
+      .btn:hover {
+        transform: translateY(-1px);
+        opacity: 0.94;
+      }
+      .btn-primary {
+        background: linear-gradient(135deg, var(--rose), var(--fuchsia), var(--indigo));
+        color: #fff;
+        box-shadow: 0 10px 30px rgba(244, 63, 94, 0.25);
+      }
+      .btn-secondary {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--border);
+        color: var(--text);
+      }
+      .hero {
+        padding: 52px 0 36px;
+        text-align: center;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(52, 211, 153, 0.35);
+        background: rgba(52, 211, 153, 0.1);
+        color: #a7f3d0;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      h1 {
+        margin: 18px auto 14px;
+        max-width: 780px;
+        font-size: clamp(32px, 5vw, 52px);
+        line-height: 1.12;
+        letter-spacing: -0.03em;
+      }
+      .hero p {
+        margin: 0 auto 28px;
+        max-width: 660px;
+        color: var(--muted);
+        font-size: 16px;
+      }
+      .hero-cta {
+        display: flex;
+        justify-content: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+        margin-top: 28px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 20px;
+      }
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 16px;
+      }
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .code-box {
+        margin-top: 32px;
+        background: #0d0e14;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 22px;
+      }
+      .code-box h2 {
+        margin: 0 0 10px;
+        font-size: 18px;
+      }
+      pre {
+        margin: 0;
+        overflow-x: auto;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: rgba(0, 0, 0, 0.55);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #e4e4e7;
+        font-size: 13px;
+      }
+      footer {
+        margin-top: 48px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      footer a {
+        color: #fda4af;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="./">
+          <img src="./icon.svg" alt="OmniPulse logo" />
+          <div>
+            <div class="brand-title">OmniPulse</div>
+            <div class="brand-sub">Ad-Free Video · Shorts · Reels · Android TUI</div>
+          </div>
+        </a>
+        <div class="nav-actions">
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/subratsahu3/omnipulse"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub Repo
+          </a>
+          <a
+            class="btn btn-primary"
+            href="https://github.com/subratsahu3/omnipulse/releases/download/v1.0.0/omnipulse-tui-v1.0.0.apk"
+          >
+            Download APK (v1.0.0)
+          </a>
+        </div>
+      </header>
+
+      <section class="hero">
+        <span class="pill">Open-Source Global YouTube Search · Zero API Key Needed</span>
+        <h1>Ad-Free Video Hub &amp; Standalone Android TUI App</h1>
+        <p>
+          Stream YouTube videos, Shorts, live channels, and Instagram Reels cleanly,
+          search YouTube globally via federated open-source Invidious nodes, download
+          creator MP4/MP3/M4A media, or install the native Android MovieBox-TUI APK.
+        </p>
+        <div class="hero-cta">
+          <a
+            class="btn btn-primary"
+            href="https://github.com/subratsahu3/omnipulse/releases/download/v1.0.0/omnipulse-tui-v1.0.0.apk"
+          >
+            Download Android APK (v1.0.0)
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/subratsahu3/omnipulse/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+          >
+            View Release Notes
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/subratsahu3/omnipulse"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Browse Source Code
+          </a>
+        </div>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <h3>YouTube-Style Search Engine</h3>
+          <p>
+            Search all of YouTube worldwide using built-in open-source Invidious
+            discovery (or your own optional Google API v3 key) with All, Videos,
+            Shorts, and Live filters.
+          </p>
+        </article>
+        <article class="card">
+          <h3>YouTube &amp; Music Hub</h3>
+          <p>
+            Switch between Video and Music views with OS Media Session lockscreen
+            controls, zero-login YouTube RSS channel subscriptions, Favorites, and
+            Watch History.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Creator Vault &amp; Downloads</h3>
+          <p>
+            Save creator uploads and connected Instagram Graph reels/posts in full
+            MP4 video or MP3/M4A audio extracted via local <code>ffmpeg</code>.
+          </p>
+        </article>
+        <article class="card">
+          <h3>MovieBox-TUI Android APK</h3>
+          <p>
+            Standalone universal Android app (Android 7.0+ / SDK 24+) featuring 9 TUI
+            themes, M3U playlists, HLS playback, D-pad/touch controls, and native
+            downloads.
+          </p>
+        </article>
+      </section>
+
+      <section class="code-box">
+        <h2>Self-Host the Web Platform in Seconds</h2>
+        <pre><code>git clone https://github.com/subratsahu3/omnipulse.git
+cd omnipulse
+npm install
+npm run build
+npm run start</code></pre>
+      </section>
+
+      <footer>
+        <span>OmniPulse · Built by Subrat Sahu</span>
+        <span>
+          <a href="https://github.com/subratsahu3/omnipulse/releases/latest">Release v1.0.0</a>
+          ·
+          <a href="https://github.com/subratsahu3/omnipulse">Source on GitHub</a>
+        </span>
+      </footer>
+    </div>
+  </body>
+</html>

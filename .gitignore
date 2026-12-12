@@ -39,3 +39,18 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# runtime SQLite database, vault uploads & secrets
+/data/
+*.db
+*.sqlite*
+
+# android build artifacts & local SDK paths
+android-tui/.gradle/
+android-tui/.kotlin/
+android-tui/**/build/
+android-tui/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore

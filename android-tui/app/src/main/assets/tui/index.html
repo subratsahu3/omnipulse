@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>OmniPulse TUI — Android</title>
+  <script src="./hls.min.js"></script>
+  <style>
+    :root {
+      --bg: #09090b;
+      --panel: #111218;
+      --border: #27272a;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #818cf8;
+      --accent-bg: rgba(99, 102, 241, 0.18);
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow-x: hidden;
+    }
+    .app {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      width: 100%;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; min-width: 0; }
+    .pill {
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      background: var(--accent-bg);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+    .btn-row { display: flex; gap: 6px; flex-shrink: 0; }
+    .btn {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-accent {
+      background: var(--accent-bg);
+      color: var(--accent);
+      border-color: var(--border);
+    }
+    .cmdbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .cmdbar input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      outline: none;
+    }
+    .main {
+      display: grid;
+      grid-template-columns: 1fr;
+      flex: 1;
+      min-width: 0;
+    }
+    @media (min-width: 840px) {
+      .main { grid-template-columns: 7fr 5fr; }
+    }
+    .player-pane {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      min-width: 0;
+    }
+    @media (min-width: 840px) {
+      .player-pane { border-bottom: none; border-right: 1px solid var(--border); }
+    }
+    .frame-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .viewport {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      max-height: 46vh;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .viewport video, .viewport iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+    .now-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .now-title {
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .now-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .list-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .tab {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 10px 4px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tab.active {
+      color: var(--accent);
+      background: var(--accent-bg);
+    }
+    .group-strip {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .rows {
+      flex: 1;
+      max-height: 280px;
+      overflow-y: auto;
+      min-width: 0;
+    }
+    @media (min-width: 840px) { .rows { max-height: 440px; } }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 12px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .row.selected { background: var(--accent-bg); }
+    .tag {
+      font-size: 10px;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--panel);
+      color: var(--ok);
+      flex-shrink: 0;
+    }
+    .row-title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+    }
+    .keypad .btn { padding: 10px 4px; text-align: center; font-size: 11px; }
+    .statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .modal input, .modal textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <span style="color:var(--accent)">&gt;_</span>
+      <span>OMNIPULSE::TUI</span>
+      <span class="pill" id="themeBadge">Obsidian</span>
+    </div>
+    <div class="btn-row">
+      <button class="btn" id="btnTheme" type="button">Theme</button>
+      <button class="btn" id="btnM3u" type="button" style="color:var(--ok)">+ M3U</button>
+      <button class="btn" id="btnHelp" type="button">?</button>
+    </div>
+  </div>
+
+  <form class="cmdbar" id="cmdForm">
+    <span style="color:var(--accent);font-weight:700">&gt;_</span>
+    <input id="cmdInput" type="text" placeholder="Search or /m3u, /watch <url>, /server <url>, /theme, /help" autocomplete="off" />
+    <button class="btn btn-accent" type="submit">RUN</button>
+  </form>
+
+  <div class="main">
+    <div class="player-pane">
+      <div class="frame-label" id="frameLabel">╭─ NOW PLAYING ──────────╮</div>
+      <div class="viewport" id="viewport">
+        <div style="font-size:12px;color:var(--muted);padding:16px;text-align:center">
+          Import an M3U Live TV playlist, connect your OmniPulse Server, or run /watch &lt;url&gt;
+        </div>
+      </div>
+      <div class="now-meta">
+        <div style="min-width:0;flex:1">
+          <div class="now-title" id="nowTitle">Ready</div>
+          <div class="now-sub" id="nowSub">Android Standalone TUI</div>
+        </div>
+        <button class="btn" id="btnDownload" type="button" style="display:none;color:var(--ok)">DL</button>
+      </div>
+    </div>
+
+    <div class="list-pane">
+      <div class="tabs">
+        <button class="tab active" data-tab="tv" type="button">[1] Live TV</button>
+        <button class="tab" data-tab="feed" type="button">[2] Watch</button>
+        <button class="tab" data-tab="library" type="button">[3] Favs</button>
+        <button class="tab" data-tab="server" type="button">[4] Server</button>
+      </div>
+      <div class="group-strip" id="groupStrip" style="display:none"></div>
+      <div class="rows" id="rows"></div>
+
+      <div class="keypad">
+        <button class="btn" id="keyUp" type="button">↑</button>
+        <button class="btn" id="keyDown" type="button">↓</button>
+        <button class="btn btn-accent" id="keyPlay" type="button">▶ Play</button>
+        <button class="btn" id="keyFav" type="button">★ Fav</button>
+        <button class="btn" id="keyCmd" type="button" style="color:var(--ok)">/Cmd</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="statusbar">
+    <span id="statusLine" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Standalone Android TUI Ready</span>
+    <span id="deviceBadge">Android</span>
+  </div>
+</div>
+
+<!-- M3U Modal -->
+<div class="modal-backdrop" id="m3uModal">
+  <form class="modal" id="m3uForm">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700">
+      <span>Import M3U / HLS Live TV</span>
+      <button class="btn" type="button" id="closeM3u">X</button>
+    </div>
+    <input id="m3uUrl" type="url" placeholder="https://example.com/playlist.m3u (optional)" />
+    <textarea id="m3uText" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Science&quot;,NASA TV&#10;https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8"></textarea>
+    <button class="btn btn-accent" type="submit" style="padding:10px">Import Playlist</button>
+  </form>
+</div>
+
+<!-- Help Modal -->
+<div class="modal-backdrop" id="helpModal">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700">
+      <span>OmniPulse TUI Commands</span>
+      <button class="btn" type="button" id="closeHelp">X</button>
+    </div>
+    <div style="color:var(--muted);line-height:1.6">
+      <div><b style="color:var(--accent)">/m3u [url]</b> — Import legal M3U Live TV playlist</div>
+      <div><b style="color:var(--accent)">/watch &lt;url&gt;</b> — Play MP4, M3U8, YouTube, or IG Reel</div>
+      <div><b style="color:var(--accent)">/server &lt;http://ip:3010&gt;</b> — Sync with desktop OmniPulse</div>
+      <div><b style="color:var(--accent)">/theme [name]</b> — Switch among 9 TUI themes</div>
+      <div><b style="color:var(--accent)">D-Pad / j / k / Enter</b> — Navigate and play on TV &amp; phones</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const THEMES = [
+    { id: "obsidian", name: "Obsidian", bg: "#09090b", panel: "#111218", border: "#27272a", text: "#f4f4f5", muted: "#a1a1aa", accent: "#818cf8", accentBg: "rgba(99,102,241,0.18)", ok: "#34d399" },
+    { id: "catppuccin", name: "Catppuccin", bg: "#1e1e2e", panel: "#181825", border: "#313244", text: "#cdd6f4", muted: "#a6adc8", accent: "#cba6f7", accentBg: "rgba(203,166,247,0.16)", ok: "#a6e3a1" },
+    { id: "tokyo-night", name: "Tokyo Night", bg: "#1a1b26", panel: "#16161e", border: "#292e42", text: "#c0caf5", muted: "#7aa2f7", accent: "#7dcfff", accentBg: "rgba(125,207,255,0.14)", ok: "#9ece6a" },
+    { id: "dracula", name: "Dracula", bg: "#282a36", panel: "#21222c", border: "#44475a", text: "#f8f8f2", muted: "#bd93f9", accent: "#ff79c6", accentBg: "rgba(255,121,198,0.16)", ok: "#50fa7b" },
+    { id: "gruvbox", name: "Gruvbox", bg: "#282828", panel: "#1d2021", border: "#504945", text: "#ebdbb2", muted: "#a89984", accent: "#fabd2f", accentBg: "rgba(250,189,47,0.16)", ok: "#b8bb26" },
+    { id: "nord", name: "Nord", bg: "#2e3440", panel: "#242933", border: "#434c5e", text: "#eceff4", muted: "#88c0d0", accent: "#8fbcbb", accentBg: "rgba(143,188,187,0.16)", ok: "#a3be8c" },
+    { id: "solarized", name: "Solarized", bg: "#002b36", panel: "#073642", border: "#586e75", text: "#fdf6e3", muted: "#93a1a1", accent: "#2aa198", accentBg: "rgba(42,161,152,0.18)", ok: "#859900" },
+    { id: "monokai", name: "Monokai", bg: "#2d2a2e", panel: "#221f22", border: "#5b595c", text: "#fcfcfa", muted: "#939293", accent: "#ffd866", accentBg: "rgba(255,216,102,0.16)", ok: "#a9dc76" },
+    { id: "matrix", name: "Matrix CRT", bg: "#020a04", panel: "#041408", border: "#0f3d1c", text: "#4ade80", muted: "#22c55e", accent: "#86efac", accentBg: "rgba(74,222,128,0.14)", ok: "#bbf7d0" }
+  ];
+
+  const bridge = window.AndroidTui || null;
+  function loadStore(key, fallback) {
+    try {
+      const raw = bridge ? bridge.loadState(key) : localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch { return fallback; }
+  }
+  function saveStore(key, val) {
+    const s = JSON.stringify(val);
+    if (bridge) bridge.saveState(key, s);
+    else localStorage.setItem(key, s);
+  }
+
+  let themeIdx = loadStore("tui_theme_idx", 0);
+  let channels = loadStore("tui_channels", [
+    { id: "ch_nasa", name: "NASA Public TV (HLS)", group: "Science", url: "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8", fav: false }
+  ]);
+  let watchItems = loadStore("tui_watch_items", []);
+  let favorites = loadStore("tui_favs", []);
+  let serverUrl = loadStore("tui_server_url", "");
+  let activeTab = "tv";
+  let selectedGroup = "All";
+  let cursor = 0;
+  let activeHls = null;
+  let currentPlaying = null;
+
+  function setStatus(msg) {
+    document.getElementById("statusLine").textContent = msg;
+  }
+
+  function applyTheme(idx) {
+    themeIdx = (idx + THEMES.length) % THEMES.length;
+    const t = THEMES[themeIdx];
+    const r = document.documentElement.style;
+    r.setProperty("--bg", t.bg);
+    r.setProperty("--panel", t.panel);
+    r.setProperty("--border", t.border);
+    r.setProperty("--text", t.text);
+    r.setProperty("--muted", t.muted);
+    r.setProperty("--accent", t.accent);
+    r.setProperty("--accent-bg", t.accentBg);
+    r.setProperty("--ok", t.ok);
+    document.getElementById("themeBadge").textContent = t.name;
+    saveStore("tui_theme_idx", themeIdx);
+  }
+
+  function parseM3u(text) {
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const out = [];
+    let pending = null;
+    for (const line of lines) {
+      if (line.startsWith("#EXTM3U")) continue;
+      if (line.startsWith("#EXTINF")) {
+        const comma = line.indexOf(",");
+        const name = comma >= 0 ? line.slice(comma + 1).trim() : "Live Channel";
+        const gm = /group-title="([^"]*)"/i.exec(line);
+        pending = { name: name || "Live Channel", group: (gm && gm[1]) || "General" };
+        continue;
+      }
+      if (line.startsWith("#")) continue;
+      if (/^https?:\/\//i.test(line)) {
+        out.push({
+          id: "ch_" + Math.random().toString(36).slice(2, 9),
+          name: pending ? pending.name : "Stream",
+          group: pending ? pending.group : "General",
+          url: line,
+          fav: false
+        });
+      }
+      pending = null;
+    }
+    return out;
+  }
+
+  function extractYouTubeId(url) {
+    try {
+      const u = new URL(url);
+      if (u.hostname.includes("youtu.be")) return u.pathname.slice(1).split("/")[0];
+      if (u.pathname.startsWith("/shorts/")) return u.pathname.split("/")[2];
+      if (u.pathname.startsWith("/live/")) return u.pathname.split("/")[2];
+      return u.searchParams.get("v");
+    } catch { return null; }
+  }
+
+  function playItem(item) {
+    currentPlaying = item;
+    if (activeHls) { activeHls.destroy(); activeHls = null; }
+    const vp = document.getElementById("viewport");
+    vp.innerHTML = "";
+    document.getElementById("nowTitle").textContent = item.title || item.name;
+    document.getElementById("nowSub").textContent = item.sub || item.group || "Stream";
+    const dlBtn = document.getElementById("btnDownload");
+    if (item.downloadUrl) {
+      dlBtn.style.display = "inline-block";
+      dlBtn.onclick = () => {
+        if (bridge) {
+          const res = JSON.parse(bridge.downloadMedia(item.downloadUrl, (item.title || "media") + ".mp4"));
+          setStatus(res.ok ? "Downloading " + res.fileName : res.error);
+        } else {
+          window.open(item.downloadUrl, "_blank");
+        }
+      };
+    } else {
+      dlBtn.style.display = "none";
+    }
+
+    const ytId = extractYouTubeId(item.url);
+    if (ytId) {
+      const iframe = document.createElement("iframe");
+      iframe.src = "https://www.youtube-nocookie.com/embed/" + ytId + "?rel=0&modestbranding=1";
+      iframe.allowFullscreen = true;
+      vp.appendChild(iframe);
+      return;
+    }
+
+    const video = document.createElement("video");
+    video.controls = true;
+    video.playsInline = true;
+    video.autoplay = true;
+    vp.appendChild(video);
+
+    if (item.url.toLowerCase().includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
+      activeHls = new window.Hls();
+      activeHls.loadSource(item.url);
+      activeHls.attachMedia(video);
+    } else {
+      video.src = item.url;
+    }
+    setStatus("Playing: " + (item.title || item.name));
+  }
+
+  function getActiveList() {
+    const q = (document.getElementById("cmdInput").value || "").trim().toLowerCase();
+    const filter = q.startsWith("/") ? "" : q;
+    if (activeTab === "tv") {
+      return channels.filter((c) => (selectedGroup === "All" || c.group === selectedGroup) && (!filter || c.name.toLowerCase().includes(filter)));
+    }
+    if (activeTab === "feed") {
+      return watchItems.filter((w) => !filter || w.title.toLowerCase().includes(filter));
+    }
+    if (activeTab === "library") {
+      return favorites;
+    }
+    return [];
+  }
+
+  function render() {
+    document.querySelectorAll(".tab").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-tab") === activeTab);
+    });
+
+    const strip = document.getElementById("groupStrip");
+    if (activeTab === "tv" && channels.length > 0) {
+      const groups = ["All", ...Array.from(new Set(channels.map((c) => c.group)))];
+      strip.style.display = "flex";
+      strip.innerHTML = "";
+      groups.forEach((g) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn" + (selectedGroup === g ? " btn-accent" : "");
+        b.textContent = g;
+        b.onclick = () => { selectedGroup = g; cursor = 0; render(); };
+        strip.appendChild(b);
+      });
+    } else {
+      strip.style.display = "none";
+    }
+
+    const rowsEl = document.getElementById("rows");
+    rowsEl.innerHTML = "";
+
+    if (activeTab === "server") {
+      const box = document.createElement("div");
+      box.style.padding = "14px";
+      box.innerHTML = `
+        <div style="font-weight:700;margin-bottom:6px">Pair with Desktop OmniPulse Server</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:10px">Enter your PC LAN URL (e.g. http://192.168.1.50:3010) to sync YouTube RSS feeds, Instagram Reels, and Creator Vault downloads to this Android device.</div>
+        <div style="display:flex;gap:6px">
+          <input id="srvInput" type="url" value="${serverUrl}" placeholder="http://192.168.1.50:3010" style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;font-family:inherit;font-size:12px"/>
+          <button id="srvSyncBtn" class="btn btn-accent" type="button">Sync</button>
+        </div>`;
+      rowsEl.appendChild(box);
+      document.getElementById("srvSyncBtn").onclick = () => syncServer(document.getElementById("srvInput").value);
+      return;
+    }
+
+    const list = getActiveList();
+    if (list.length === 0) {
+      const empty = document.createElement("div");
+      empty.style.padding = "20px";
+      empty.style.textAlign = "center";
+      empty.style.fontSize = "12px";
+      empty.style.color = "var(--muted)";
+      empty.textContent = activeTab === "tv" ? "Tap + M3U to import channels." : "Empty list. Use /watch <url> or sync Server.";
+      rowsEl.appendChild(empty);
+      return;
+    }
+
+    cursor = Math.max(0, Math.min(cursor, list.length - 1));
+    list.forEach((item, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "row" + (idx === cursor ? " selected" : "");
+      const isFav = item.fav || favorites.some((f) => f.id === item.id);
+      btn.innerHTML = `
+        <span style="color:var(--accent)">${idx === cursor ? "▶" : " "}</span>
+        <span class="tag">${item.group || item.platform || "STR"}</span>
+        <span class="row-title">${item.name || item.title}</span>
+        <span>${isFav ? "★" : ""}</span>`;
+      btn.onclick = () => { cursor = idx; playItem(item); render(); };
+      rowsEl.appendChild(btn);
+    });
+  }
+
+  async function syncServer(url) {
+    const clean = (url || "").trim().replace(/\/$/, "");
+    if (!clean) return;
+    serverUrl = clean;
+    saveStore("tui_server_url", serverUrl);
+    setStatus("Syncing from " + serverUrl + "...");
+    try {
+      let jsonText = "";
+      if (bridge) {
+        const res = JSON.parse(bridge.fetchUrl(serverUrl + "/api/media"));
+        if (!res.ok) throw new Error(res.error || "HTTP " + res.status);
+        jsonText = res.body;
+      } else {
+        const r = await fetch(serverUrl + "/api/media");
+        jsonText = await r.text();
+      }
+      const data = JSON.parse(jsonText);
+      watchItems = (data.assets || []).map((a) => ({
+        id: a.id,
+        title: a.title,
+        platform: a.platform.toUpperCase(),
+        sub: a.authorName || a.platform,
+        url: a.remoteUrl || (serverUrl + "/api/media/" + a.id + "/stream"),
+        downloadUrl: a.downloadAllowed ? (serverUrl + "/api/media/" + a.id + "/download?format=original&quality=best") : null
+      }));
+      saveStore("tui_watch_items", watchItems);
+      activeTab = "feed";
+      cursor = 0;
+      setStatus("Synced " + watchItems.length + " items from OmniPulse!");
+      render();
+    } catch (e) {
+      setStatus("Sync failed: " + (e.message || e));
+    }
+  }
+
+  function toggleFav() {
+    const list = getActiveList();
+    const item = list[cursor];
+    if (!item) return;
+    const exists = favorites.findIndex((f) => f.id === item.id);
+    if (exists >= 0) favorites.splice(exists, 1);
+    else favorites.unshift(item);
+    saveStore("tui_favs", favorites);
+    setStatus("Updated favorites (" + favorites.length + ")");
+    render();
+  }
+
+  document.querySelectorAll(".tab").forEach((t) => {
+    t.onclick = () => { activeTab = t.getAttribute("data-tab"); cursor = 0; render(); };
+  });
+  document.getElementById("btnTheme").onclick = () => applyTheme(themeIdx + 1);
+  document.getElementById("btnM3u").onclick = () => document.getElementById("m3uModal").classList.add("open");
+  document.getElementById("closeM3u").onclick = () => document.getElementById("m3uModal").classList.remove("open");
+  document.getElementById("btnHelp").onclick = () => document.getElementById("helpModal").classList.add("open");
+  document.getElementById("closeHelp").onclick = () => document.getElementById("helpModal").classList.remove("open");
+
+  document.getElementById("keyUp").onclick = () => { cursor = Math.max(0, cursor - 1); render(); };
+  document.getElementById("keyDown").onclick = () => { const len = getActiveList().length; cursor = Math.min(cursor + 1, Math.max(0, len - 1)); render(); };
+  document.getElementById("keyPlay").onclick = () => { const item = getActiveList()[cursor]; if (item) playItem(item); };
+  document.getElementById("keyFav").onclick = toggleFav;
+  document.getElementById("keyCmd").onclick = () => { const i = document.getElementById("cmdInput"); i.value = "/"; i.focus(); };
+
+  document.getElementById("cmdInput").oninput = () => { cursor = 0; render(); };
+  document.getElementById("cmdForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const raw = document.getElementById("cmdInput").value.trim();
+    if (!raw.startsWith("/")) {
+      const item = getActiveList()[cursor];
+      if (item) playItem(item);
+      return;
+    }
+    const parts = raw.slice(1).split(/\s+/);
+    const cmd = (parts[0] || "").toLowerCase();
+    const arg = parts.slice(1).join(" ").trim();
+    document.getElementById("cmdInput").value = "";
+
+    if (cmd === "help") document.getElementById("helpModal").classList.add("open");
+    else if (cmd === "m3u") {
+      if (arg) document.getElementById("m3uUrl").value = arg;
+      document.getElementById("m3uModal").classList.add("open");
+    } else if (cmd === "theme") {
+      const found = THEMES.findIndex((t) => t.id === arg.toLowerCase() || t.name.toLowerCase().includes(arg.toLowerCase()));
+      applyTheme(found >= 0 ? found : themeIdx + 1);
+    } else if (cmd === "server" && arg) {
+      await syncServer(arg);
+    } else if (cmd === "watch" && arg) {
+      const item = { id: "w_" + Date.now(), title: arg, sub: "Direct URL", url: arg };
+      watchItems.unshift(item);
+      saveStore("tui_watch_items", watchItems);
+      playItem(item);
+      activeTab = "feed";
+      render();
+    } else {
+      setStatus("Unknown command: /" + cmd);
+    }
+  };
+
+  document.getElementById("m3uForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const url = document.getElementById("m3uUrl").value.trim();
+    let text = document.getElementById("m3uText").value.trim();
+    if (!text && url) {
+      if (bridge) {
+        const res = JSON.parse(bridge.fetchUrl(url));
+        if (!res.ok) { setStatus("M3U fetch failed: " + (res.error || res.status)); return; }
+        text = res.body;
+      } else {
+        const r = await fetch(url);
+        text = await r.text();
+      }
+    }
+    const parsed = parseM3u(text);
+    if (parsed.length === 0) { setStatus("No valid channels found in M3U."); return; }
+    channels = parsed;
+    saveStore("tui_channels", channels);
+    document.getElementById("m3uModal").classList.remove("open");
+    activeTab = "tv";
+    cursor = 0;
+    setStatus("Imported " + parsed.length + " channels!");
+    render();
+  };
+
+  window.__tuiDpad = (dir) => {
+    if (dir === "up") document.getElementById("keyUp").click();
+    else if (dir === "down") document.getElementById("keyDown").click();
+    else if (dir === "enter" || dir === "play") document.getElementById("keyPlay").click();
+  };
+
+  window.__tuiHandleBack = () => {
+    for (const id of ["m3uModal", "helpModal"]) {
+      const el = document.getElementById(id);
+      if (el.classList.contains("open")) { el.classList.remove("open"); return true; }
+    }
+    return false;
+  };
+
+  if (bridge) {
+    try {
+      const info = JSON.parse(bridge.getDeviceInfo());
+      document.getElementById("deviceBadge").textContent = info.model + " · API " + info.sdk;
+    } catch {}
+  }
+
+  applyTheme(themeIdx);
+  render();
+})();
+</script>
+</body>
+</html>

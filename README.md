@@ -1,36 +1,52 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
+  <img src="./public/icon.svg" alt="OmniPulse Logo" width="88" height="88" />
+  <h1>OmniPulse</h1>
+  <p><strong>Ad-Free Social Video Hub, Free Open-Source Global YouTube Search &amp; Standalone Android MovieBox-TUI App</strong></p>
+  <p>
+    <a href="https://subratsahu3.github.io/omnipulse/"><strong>Live GitHub Page</strong></a> ·
+    <a href="https://github.com/subratsahu3/omnipulse/releases/latest"><strong>Download Android APK (v1.0.0)</strong></a>
+  </p>
+</div>
 
-## Getting Started
+---
 
-First, run the development server:
+## Highlights
+
+- **YouTube-Inspired Home & Watch Theater**: Privacy-enhanced playback for YouTube videos, Shorts, live streams, and Instagram Reels/Posts with an Up Next queue, Search Engine bar (`All` / `Videos` / `Shorts` / `Live`), and quick topic filters.
+- **Open-Source Global YouTube Search (Zero API Key)**: Uses federated healthy public **Invidious** instances automatically—no Google Cloud setup or paid quota needed. Optional support for your own YouTube Data API v3 key, Google OAuth, or custom Invidious node stored encrypted locally (`AES-256-GCM`).
+- **YouTube & Music Hub (`/youtube`)**: Combined Video & Music view with OS Media Session controls, no-login YouTube RSS channel subscriptions (`@handle` or URL), Hide Shorts toggle, Favorites, and Watch History.
+- **Creator Vault & Downloads (`/downloads`)**: Upload creator media, import connected Instagram Graph reels/posts, and transcode/download high-quality MP4 video or MP3/M4A audio via `ffmpeg`.
+- **Standalone Android MovieBox-TUI App (`android-tui/`)**: Universal Kotlin/Android (`minSdk 24`–`targetSdk 36`) terminal interface with 9 TUI themes, D-pad & touch controls, M3U playlist import, HLS live TV playback, and Android `DownloadManager` saves.
+
+---
+
+## Public Links
+
+- **GitHub Pages Site**: https://subratsahu3.github.io/omnipulse/
+- **Android APK Release**: https://github.com/subratsahu3/omnipulse/releases/latest
+
+---
+
+## Run the Web Hub Locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run build
+npm run start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000` in your browser.
+Optional unit tests:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm test
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Build the Android TUI APK (`android-tui/`)
 
-## Learn More
+Requires Android SDK + Gradle + JDK 17+:
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+cd android-tui
+gradle testDebugUnitTest assembleDebug
+```
