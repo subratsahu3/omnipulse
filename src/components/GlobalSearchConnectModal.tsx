@@ -5,10 +5,12 @@ import {
   ExternalLink,
   Globe,
   KeyRound,
+  RefreshCw,
   Server,
   ShieldCheck,
   Sparkles,
   X,
+  Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -37,9 +39,59 @@ export function GlobalSearchConnectModal({
   const [apiKey, setApiKey] = useState("");
   const [instanceUrl, setInstanceUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const [probing, setProbing] = useState(false);
+  const [probeResult, setProbeResult] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
+
+  async function handleQuickAutoConnect() {
+    setProbing(true);
+    setProbeResult(null);
+    setError(null);
+    try {
+      if (!openSourceEnabled) {
+        await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ OPEN_SOURCE_SEARCH_ENABLED: "true" }),
+        });
+      }
+      const res = await fetch("/api/youtube/search?probe=1", {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        providerLabel?: string;
+        instanceUsed?: string;
+        latencyMs?: number;
+        count?: number;
+        error?: string;
+      };
+      if (data.ok) {
+        setProbeResult({
+          ok: true,
+          text: `Connected ${data.providerLabel || "Engine"} (${data.instanceUsed || "auto"}) in ${data.latencyMs ?? 0}ms · ${data.count ?? 0} live results`,
+        });
+        onConnected();
+      } else {
+        setProbeResult({
+          ok: false,
+          text: data.error || "Live probe failed; local fallback remains active.",
+        });
+      }
+    } catch {
+      setProbeResult({
+        ok: false,
+        text: "Network unreachable while probing engines.",
+      });
+    } finally {
+      setProbing(false);
+    }
+  }
 
   async function postConfig(payload: Record<string, string>) {
     setSaving(true);
@@ -132,7 +184,7 @@ export function GlobalSearchConnectModal({
         </div>
 
         <div
-          className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
             globalConnected
               ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
               : "border-amber-500/30 bg-amber-500/10 text-amber-200"
@@ -144,16 +196,50 @@ export function GlobalSearchConnectModal({
               ? `Active: ${providerLabel}`
               : "Currently searching subscribed local channels only"}
           </span>
-          {hasOfficialApi && (
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
-              disabled={saving}
-              onClick={handleClearKey}
-              className="text-[11px] text-rose-300 hover:underline"
+              disabled={probing || saving}
+              onClick={handleQuickAutoConnect}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50"
             >
-              Remove Google Key
+              {probing ? (
+                <RefreshCw className="h-3 w-3 animate-spin" />
+              ) : (
+                <Zap className="h-3 w-3" />
+              )}
+              {probing ? "Testing..." : "Auto-Switch Fastest"}
             </button>
-          )}
+            {hasOfficialApi && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleClearKey}
+                className="text-[11px] text-rose-300 hover:underline"
+              >
+                Remove Key
+              </button>
+            )}
+          </div>
+        </div>
+
+        {probeResult && (
+          <div
+            className={`rounded-xl border px-3.5 py-2 text-[11px] ${
+              probeResult.ok
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+            }`}
+          >
+            {probeResult.text}
+          </div>
+        )}
+
+        <div className="rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-[11px] text-zinc-400">
+          <span className="font-semibold text-zinc-200">Automatic Failover Order: </span>
+          {hasOfficialApi ? "1. YouTube API v3 → " : ""}
+          Invidious Parallel Pool → Direct YouTube Parser → Local Channels. If any
+          node fails or hits quota, the next engine takes over automatically.
         </div>
 
         {/* Built-in Open-Source Keyless Search */}

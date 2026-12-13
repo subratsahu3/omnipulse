@@ -3,744 +3,1236 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>OmniPulse TUI — Android</title>
+  <title>OmniPulse — Ad-Free Video, Shorts &amp; Music Hub</title>
   <script src="./hls.min.js"></script>
   <style>
     :root {
       --bg: #09090b;
       --panel: #111218;
-      --border: #27272a;
+      --panel-2: #18181f;
+      --border: rgba(255, 255, 255, 0.1);
       --text: #f4f4f5;
       --muted: #a1a1aa;
-      --accent: #818cf8;
-      --accent-bg: rgba(99, 102, 241, 0.18);
-      --ok: #34d399;
+      --rose: #f43f5e;
+      --fuchsia: #ec4899;
+      --indigo: #6366f1;
+      --emerald: #34d399;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
-      height: 100%;
+      min-height: 100%;
       background: var(--bg);
       color: var(--text);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
-    .app {
+    button, input { font-family: inherit; }
+    .app-shell {
       display: flex;
       flex-direction: column;
       min-height: 100vh;
-      width: 100%;
+      padding-bottom: calc(68px + env(safe-area-inset-bottom));
     }
     .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 10px 12px;
-      background: var(--panel);
+      padding: 10px 14px;
+      background: rgba(9, 9, 11, 0.92);
+      backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
-      font-size: 12px;
     }
-    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; min-width: 0; }
-    .pill {
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 10px;
-      background: var(--accent-bg);
-      color: var(--accent);
-      white-space: nowrap;
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand svg { width: 34px; height: 34px; flex-shrink: 0; }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: linear-gradient(90deg, #fff, #fce7f3);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
     }
-    .btn-row { display: flex; gap: 6px; flex-shrink: 0; }
-    .btn {
-      background: transparent;
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 5px 8px;
-      font-family: inherit;
+    .brand-sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.12);
+      color: #a7f3d0;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
-    .btn-accent {
-      background: var(--accent-bg);
-      color: var(--accent);
-      border-color: var(--border);
+    .tui-btn {
+      padding: 6px 9px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
     }
-    .cmdbar {
+    main { padding: 14px; max-width: 1080px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .hidden { display: none !important; }
+
+    /* Search Engine Card */
+    .search-card {
+      background: linear-gradient(180deg, rgba(24, 24, 31, 0.95), rgba(14, 15, 20, 0.95));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .search-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 14px;
+      padding: 6px;
+    }
+    .search-input-row {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg);
+      gap: 6px;
+      padding: 0 6px;
     }
-    .cmdbar input {
+    .search-input {
       flex: 1;
       min-width: 0;
       background: transparent;
       border: none;
-      color: var(--text);
-      font-family: inherit;
-      font-size: 12px;
       outline: none;
+      color: var(--text);
+      font-size: 14px;
+      padding: 7px 4px;
     }
-    .main {
-      display: grid;
-      grid-template-columns: 1fr;
-      flex: 1;
-      min-width: 0;
-    }
-    @media (min-width: 840px) {
-      .main { grid-template-columns: 7fr 5fr; }
-    }
-    .player-pane {
-      padding: 10px;
-      border-bottom: 1px solid var(--border);
-      min-width: 0;
-    }
-    @media (min-width: 840px) {
-      .player-pane { border-bottom: none; border-right: 1px solid var(--border); }
-    }
-    .frame-label {
-      font-size: 11px;
+    .search-input::placeholder { color: #71717a; }
+    .clear-btn {
+      background: transparent;
+      border: none;
       color: var(--muted);
-      margin-bottom: 6px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      font-size: 16px;
+      padding: 4px 8px;
+      cursor: pointer;
     }
-    .viewport {
-      width: 100%;
-      aspect-ratio: 16 / 9;
-      max-height: 46vh;
-      background: #000;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
+    .search-controls {
       display: flex;
       align-items: center;
-      justify-content: center;
+      justify-content: space-between;
+      gap: 8px;
     }
-    .viewport video, .viewport iframe {
+    .fmt-group {
+      display: flex;
+      gap: 4px;
+      background: #14141b;
+      padding: 3px;
+      border-radius: 10px;
+    }
+    .fmt-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .fmt-btn.active { background: rgba(255,255,255,0.15); color: #fff; }
+    .search-submit {
+      border: none;
+      border-radius: 10px;
+      padding: 8px 16px;
+      background: linear-gradient(90deg, var(--rose), var(--fuchsia));
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(244, 63, 94, 0.3);
+    }
+    .search-submit:disabled { opacity: 0.55; }
+    .chips-scroll {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .chips-scroll::-webkit-scrollbar { display: none; }
+    .topic-chip {
+      flex-shrink: 0;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #14141b;
+      color: #d4d4d8;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .url-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0,0,0,0.4);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 6px 5px 12px;
+    }
+    .url-bar input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 12px;
+    }
+    .url-watch-btn {
+      border: none;
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: var(--indigo);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Filter Tabs */
+    .cat-chip {
+      flex-shrink: 0;
+      padding: 7px 13px;
+      border-radius: 10px;
+      border: none;
+      background: #18181f;
+      color: #e4e4e7;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .cat-chip.active { background: #fff; color: #09090b; }
+
+    /* Theater Player */
+    .theater {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    .theater-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .player-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+    }
+    .player-box iframe, .player-box video {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       border: 0;
     }
-    .now-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-top: 8px;
-      font-size: 12px;
-    }
-    .now-title {
-      font-weight: 700;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .now-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .list-pane {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      flex: 1;
-    }
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-    }
-    .tab {
-      background: transparent;
-      border: none;
-      color: var(--muted);
-      padding: 10px 4px;
-      font-family: inherit;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .tab.active {
-      color: var(--accent);
-      background: var(--accent-bg);
-    }
-    .group-strip {
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      padding: 6px 10px;
-      border-bottom: 1px solid var(--border);
-    }
-    .rows {
-      flex: 1;
-      max-height: 280px;
-      overflow-y: auto;
-      min-width: 0;
-    }
-    @media (min-width: 840px) { .rows { max-height: 440px; } }
-    .row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 10px 12px;
-      background: transparent;
-      border: none;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 12px;
-      text-align: left;
-      cursor: pointer;
-    }
-    .row.selected { background: var(--accent-bg); }
-    .tag {
-      font-size: 10px;
-      padding: 2px 5px;
-      border-radius: 4px;
-      background: var(--panel);
-      color: var(--ok);
-      flex-shrink: 0;
-    }
-    .row-title {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .keypad {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 6px;
-      padding: 8px 10px;
-      background: var(--panel);
-      border-top: 1px solid var(--border);
-    }
-    .keypad .btn { padding: 10px 4px; text-align: center; font-size: 11px; }
-    .statusbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+    .theater-meta { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .theater-title { font-size: 15px; font-weight: 700; line-height: 1.35; }
+    .theater-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .action-btn {
       padding: 7px 12px;
-      background: var(--panel);
-      border-top: 1px solid var(--border);
-      font-size: 11px;
-      color: var(--muted);
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
     }
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.78);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 50;
+
+    /* Grids */
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .section-title { font-size: 15px; font-weight: 700; }
+    .section-sub { font-size: 11px; color: var(--muted); }
+    .video-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
     }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      width: 100%;
-      max-width: 440px;
+    .video-card {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
+      border-radius: 16px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .video-card:active { transform: scale(0.99); }
+    .thumb-wrap {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #18181f;
+      overflow: hidden;
+    }
+    .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .badge-overlay {
+      position: absolute;
+      bottom: 6px;
+      right: 6px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(0,0,0,0.82);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .badge-live { background: #dc2626; }
+    .card-body { padding: 10px 12px; }
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .card-meta { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; }
+
+    /* Cards & Forms for Music/Downloads/Settings */
+    .panel-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
       gap: 10px;
-      font-size: 12px;
     }
-    .modal input, .modal textarea {
+    .row-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .field {
       width: 100%;
-      background: var(--bg);
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: #09090d;
       color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    .primary-btn {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 14px;
+      background: linear-gradient(90deg, var(--rose), var(--fuchsia));
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .notice {
+      padding: 10px 12px;
+      border-radius: 12px;
       font-size: 12px;
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      background: rgba(99, 102, 241, 0.14);
+      color: #c7d2fe;
+    }
+
+    /* Bottom Mobile Nav */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: rgba(12, 13, 18, 0.96);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 9px 4px;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .nav-btn.active { color: #fb7185; }
+
+    /* Optional TUI Overlay Modal */
+    .tui-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: #050507;
+      display: flex;
+      flex-direction: column;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      padding: 12px;
+      gap: 10px;
+    }
+    .tui-log {
+      flex: 1;
+      overflow-y: auto;
+      border: 1px solid #27272a;
+      border-radius: 10px;
+      background: #0b0c10;
+      padding: 10px;
+      font-size: 12px;
+      color: #a7f3d0;
     }
   </style>
 </head>
 <body>
-<div class="app">
-  <div class="topbar">
-    <div class="brand">
-      <span style="color:var(--accent)">&gt;_</span>
-      <span>OMNIPULSE::TUI</span>
-      <span class="pill" id="themeBadge">Obsidian</span>
-    </div>
-    <div class="btn-row">
-      <button class="btn" id="btnTheme" type="button">Theme</button>
-      <button class="btn" id="btnM3u" type="button" style="color:var(--ok)">+ M3U</button>
-      <button class="btn" id="btnHelp" type="button">?</button>
-    </div>
-  </div>
-
-  <form class="cmdbar" id="cmdForm">
-    <span style="color:var(--accent);font-weight:700">&gt;_</span>
-    <input id="cmdInput" type="text" placeholder="Search or /m3u, /watch <url>, /server <url>, /theme, /help" autocomplete="off" />
-    <button class="btn btn-accent" type="submit">RUN</button>
-  </form>
-
-  <div class="main">
-    <div class="player-pane">
-      <div class="frame-label" id="frameLabel">╭─ NOW PLAYING ──────────╮</div>
-      <div class="viewport" id="viewport">
-        <div style="font-size:12px;color:var(--muted);padding:16px;text-align:center">
-          Import an M3U Live TV playlist, connect your OmniPulse Server, or run /watch &lt;url&gt;
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="ap-ring" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#f43f5e" />
+              <stop offset="52%" stop-color="#ec4899" />
+              <stop offset="100%" stop-color="#6366f1" />
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="60" height="60" rx="16" fill="#0d0e14" />
+          <rect x="3.5" y="3.5" width="57" height="57" rx="14.5" stroke="url(#ap-ring)" stroke-width="3" />
+          <path d="M12 32H17L20.5 22L25 42L28.5 32H30" stroke="#fb7185" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M34 21.5C34 20.1 35.55 19.25 36.75 20L50.5 28.5C51.6 29.2 51.6 30.8 50.5 31.5L36.75 40C35.55 40.75 34 39.9 34 38.5V21.5Z" fill="#ffffff" />
+          <circle cx="49.5" cy="14.5" r="3.2" fill="#34d399" />
+        </svg>
+        <div>
+          <div class="brand-title">OmniPulse</div>
+          <div class="brand-sub">Ad-Free Video · Shorts · Reels</div>
         </div>
       </div>
-      <div class="now-meta">
-        <div style="min-width:0;flex:1">
-          <div class="now-title" id="nowTitle">Ready</div>
-          <div class="now-sub" id="nowSub">Android Standalone TUI</div>
+      <div class="top-actions">
+        <button id="engineStatusBtn" type="button" class="status-pill" onclick="switchTab('settings')">
+          <span id="engineBadgeText">Auto-Failover</span>
+        </button>
+        <button type="button" class="tui-btn" onclick="openTuiDrawer()">&gt;_ TUI</button>
+      </div>
+    </header>
+
+    <main>
+      <div id="globalNotice" class="notice hidden"></div>
+
+      <!-- TAB: WATCH & FEED -->
+      <section id="tab-home">
+        <div class="search-card">
+          <form class="search-bar" onsubmit="handleSearchSubmit(event)">
+            <div class="search-input-row">
+              <span style="color:#fb7185;font-weight:700;">&#x1F50D;</span>
+              <input id="searchInput" class="search-input" type="text" placeholder="Search all YouTube videos, Shorts, live, music..." autocomplete="off" />
+              <button id="clearSearchBtn" type="button" class="clear-btn hidden" onclick="clearSearch()">&times;</button>
+            </div>
+            <div class="search-controls">
+              <div class="fmt-group">
+                <button type="button" class="fmt-btn active" data-fmt="all" onclick="setFormat('all', this)">All</button>
+                <button type="button" class="fmt-btn" data-fmt="video" onclick="setFormat('video', this)">Videos</button>
+                <button type="button" class="fmt-btn" data-fmt="short" onclick="setFormat('short', this)">Shorts</button>
+                <button type="button" class="fmt-btn" data-fmt="live" onclick="setFormat('live', this)">Live</button>
+              </div>
+              <button id="searchSubmitBtn" type="submit" class="search-submit">Search</button>
+            </div>
+          </form>
+
+          <div class="chips-scroll">
+            <button type="button" class="topic-chip" onclick="quickSearch('lofi beats mix', 'video')">Lofi Music</button>
+            <button type="button" class="topic-chip" onclick="quickSearch('coding typescript ai', 'video')">Coding &amp; AI</button>
+            <button type="button" class="topic-chip" onclick="quickSearch('live news stream', 'live')">Live News</button>
+            <button type="button" class="topic-chip" onclick="quickSearch('cooking recipes', 'all')">Cooking</button>
+            <button type="button" class="topic-chip" onclick="quickSearch('trending shorts', 'short')">Shorts</button>
+          </div>
+
+          <form class="url-bar" onsubmit="handlePasteWatch(event)">
+            <input id="pasteUrlInput" type="url" placeholder="Paste YouTube or Stream URL..." />
+            <button type="submit" class="url-watch-btn">Watch</button>
+          </form>
         </div>
-        <button class="btn" id="btnDownload" type="button" style="display:none;color:var(--ok)">DL</button>
-      </div>
-    </div>
 
-    <div class="list-pane">
-      <div class="tabs">
-        <button class="tab active" data-tab="tv" type="button">[1] Live TV</button>
-        <button class="tab" data-tab="feed" type="button">[2] Watch</button>
-        <button class="tab" data-tab="library" type="button">[3] Favs</button>
-        <button class="tab" data-tab="server" type="button">[4] Server</button>
-      </div>
-      <div class="group-strip" id="groupStrip" style="display:none"></div>
-      <div class="rows" id="rows"></div>
+        <!-- Active Watch Theater -->
+        <div id="theaterPanel" class="theater hidden">
+          <div class="theater-head">
+            <button type="button" class="action-btn" onclick="closePlayer()">&larr; Back to Home Grid</button>
+            <span id="playerKindBadge" class="section-sub">Ad-Free Player</span>
+          </div>
+          <div id="playerStage" class="player-box"></div>
+          <div class="theater-meta">
+            <div id="playerTitle" class="theater-title"></div>
+            <div id="playerAuthor" class="section-sub"></div>
+            <div class="theater-actions">
+              <button id="favToggleBtn" type="button" class="action-btn" onclick="toggleActiveFavorite()">&#9733; Favorite</button>
+              <a id="openOriginalLink" href="#" target="_blank" rel="noreferrer" class="action-btn">Open Original</a>
+            </div>
+          </div>
+        </div>
 
-      <div class="keypad">
-        <button class="btn" id="keyUp" type="button">↑</button>
-        <button class="btn" id="keyDown" type="button">↓</button>
-        <button class="btn btn-accent" id="keyPlay" type="button">▶ Play</button>
-        <button class="btn" id="keyFav" type="button">★ Fav</button>
-        <button class="btn" id="keyCmd" type="button" style="color:var(--ok)">/Cmd</button>
-      </div>
-    </div>
+        <!-- Category Chips -->
+        <div class="chips-scroll" style="margin-top: 12px;">
+          <button type="button" class="cat-chip active" data-cat="all" onclick="setCategory('all', this)">All</button>
+          <button type="button" class="cat-chip" data-cat="video" onclick="setCategory('video', this)">Videos</button>
+          <button type="button" class="cat-chip" data-cat="short" onclick="setCategory('short', this)">Shorts</button>
+          <button type="button" class="cat-chip" data-cat="live" onclick="setCategory('live', this)">Live</button>
+          <button type="button" class="cat-chip" data-cat="favorites" onclick="setCategory('favorites', this)">Favorites</button>
+          <button type="button" class="cat-chip" data-cat="history" onclick="setCategory('history', this)">History</button>
+        </div>
+
+        <!-- Search Results Section -->
+        <div id="searchResultsWrap" class="hidden" style="margin-top: 12px; display:flex; flex-direction:column; gap:10px;">
+          <div class="section-head">
+            <div id="searchResultsTitle" class="section-title">Search Results</div>
+            <button type="button" class="action-btn" onclick="clearSearch()">Clear</button>
+          </div>
+          <div id="searchResultsGrid" class="video-grid"></div>
+          <button id="loadMoreBtn" type="button" class="action-btn" style="align-self:center;" onclick="loadMoreResults()">Load More Results</button>
+        </div>
+
+        <!-- Home Feed Section -->
+        <div style="margin-top: 14px; display:flex; flex-direction:column; gap:10px;">
+          <div class="section-head">
+            <div class="section-title">Home Feed</div>
+            <span id="feedCountLabel" class="section-sub"></span>
+          </div>
+          <div id="homeGrid" class="video-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB: MUSIC & RSS -->
+      <section id="tab-music" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="panel-card">
+          <div class="section-head">
+            <div>
+              <div class="section-title">YouTube &amp; Music Hub</div>
+              <div class="section-sub">Zero-login YouTube RSS channel feeds + Focus Controls</div>
+            </div>
+            <button id="hideShortsBtn" type="button" class="action-btn" onclick="toggleHideShorts()">Hide Shorts: OFF</button>
+          </div>
+          <form style="display:flex; gap:8px;" onsubmit="handleRssSubscribe(event)">
+            <input id="rssInput" class="field" type="text" placeholder="Follow @handle (e.g. @Fireship, @NASA) or Channel URL..." />
+            <button id="rssBtn" type="submit" class="primary-btn" style="white-space:nowrap;">+ RSS</button>
+          </form>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-head">
+            <div class="section-title">Queue &amp; Subscribed Videos</div>
+            <span id="musicFeedCount" class="section-sub"></span>
+          </div>
+          <div id="musicList" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+      </section>
+
+      <!-- TAB: DOWNLOADS -->
+      <section id="tab-downloads" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="panel-card">
+          <div class="section-title">Direct Media Downloader</div>
+          <div class="section-sub">Queue direct MP4, WebM, M4A, or MP3 media straight into your phone&apos;s Downloads folder via Android DownloadManager.</div>
+          <input id="dlUrlInput" class="field" type="url" placeholder="https://example.com/creator-video.mp4" />
+          <input id="dlNameInput" class="field" type="text" placeholder="Filename (e.g. mix.mp4)" />
+          <button type="button" class="primary-btn" onclick="triggerAndroidDownload()">Save to Phone Downloads</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-title">Saved Downloads History</div>
+          <div id="downloadsList" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+      </section>
+
+      <!-- TAB: SETTINGS & FAILOVER -->
+      <section id="tab-settings" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="panel-card">
+          <div class="section-head">
+            <div>
+              <div class="section-title">Global Search Auto-Failover</div>
+              <div class="section-sub">Invidious Multi-Node Race &rarr; Direct YouTube Parser &rarr; Local Channels</div>
+            </div>
+            <button id="probeBtn" type="button" class="primary-btn" onclick="runEngineBenchmark()">Test Speed</button>
+          </div>
+          <div id="probeOutput" class="section-sub">Tap &ldquo;Test Speed&rdquo; to benchmark and lock onto the fastest search engine node.</div>
+          <input id="customNodeInput" class="field" type="url" placeholder="Optional custom Invidious URL (leave blank for auto)" />
+          <button type="button" class="action-btn" onclick="saveCustomNode()">Save Search Engine Preference</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-title">Connect Self-Hosted OmniPulse Server (Optional)</div>
+          <div class="section-sub">Want full ffmpeg audio transcodes or Creator Vault from your PC? Enter its LAN URL below.</div>
+          <input id="serverUrlInput" class="field" type="url" placeholder="http://192.168.1.50:3010" />
+          <button type="button" class="action-btn" onclick="openHostedServer()">Open Hosted Web App</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-title">Classic MovieBox-TUI Terminal Mode</div>
+          <div class="section-sub">Optional keyboard/D-pad M3U IPTV terminal mode kept separate from the main website UI.</div>
+          <button type="button" class="action-btn" onclick="openTuiDrawer()">Open Terminal / M3U Mode</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom App Navigation (matches responsive Website) -->
+    <nav class="bottom-nav" aria-label="Bottom Navigation">
+      <button type="button" class="nav-btn active" data-tab="home" onclick="switchTab('home')">
+        <span>&#127916;</span><span>Watch &amp; Feed</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="music" onclick="switchTab('music')">
+        <span>&#127925;</span><span>Music &amp; RSS</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="downloads" onclick="switchTab('downloads')">
+        <span>&#11015;&#65039;</span><span>Downloads</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="settings" onclick="switchTab('settings')">
+        <span>&#9881;&#65039;</span><span>Engines</span>
+      </button>
+    </nav>
   </div>
 
-  <div class="statusbar">
-    <span id="statusLine" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Standalone Android TUI Ready</span>
-    <span id="deviceBadge">Android</span>
+  <!-- Optional TUI Drawer (hidden unless explicitly opened) -->
+  <div id="tuiDrawer" class="tui-modal hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="color:#34d399;">MovieBox-TUI Mode (Optional M3U / Commands)</strong>
+      <button type="button" class="action-btn" onclick="closeTuiDrawer()">Back to Website App</button>
+    </div>
+    <div id="tuiLog" class="tui-log">OmniPulse MovieBox-TUI ready. Commands: /search &lt;query&gt;, /m3u &lt;url&gt;, /clear</div>
+    <form style="display:flex; gap:8px;" onsubmit="handleTuiCommand(event)">
+      <input id="tuiCmdInput" class="field" type="text" placeholder="/search cooking or /m3u https://..." />
+      <button type="submit" class="primary-btn">Run</button>
+    </form>
   </div>
-</div>
 
-<!-- M3U Modal -->
-<div class="modal-backdrop" id="m3uModal">
-  <form class="modal" id="m3uForm">
-    <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700">
-      <span>Import M3U / HLS Live TV</span>
-      <button class="btn" type="button" id="closeM3u">X</button>
-    </div>
-    <input id="m3uUrl" type="url" placeholder="https://example.com/playlist.m3u (optional)" />
-    <textarea id="m3uText" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Science&quot;,NASA TV&#10;https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8"></textarea>
-    <button class="btn btn-accent" type="submit" style="padding:10px">Import Playlist</button>
-  </form>
-</div>
+  <script>
+    const bridge = window.AndroidTui || null;
+    const STORAGE_KEY = "omnipulse_android_state_v2";
 
-<!-- Help Modal -->
-<div class="modal-backdrop" id="helpModal">
-  <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700">
-      <span>OmniPulse TUI Commands</span>
-      <button class="btn" type="button" id="closeHelp">X</button>
-    </div>
-    <div style="color:var(--muted);line-height:1.6">
-      <div><b style="color:var(--accent)">/m3u [url]</b> — Import legal M3U Live TV playlist</div>
-      <div><b style="color:var(--accent)">/watch &lt;url&gt;</b> — Play MP4, M3U8, YouTube, or IG Reel</div>
-      <div><b style="color:var(--accent)">/server &lt;http://ip:3010&gt;</b> — Sync with desktop OmniPulse</div>
-      <div><b style="color:var(--accent)">/theme [name]</b> — Switch among 9 TUI themes</div>
-      <div><b style="color:var(--accent)">D-Pad / j / k / Enter</b> — Navigate and play on TV &amp; phones</div>
-    </div>
-  </div>
-</div>
-
-<script>
-(function () {
-  const THEMES = [
-    { id: "obsidian", name: "Obsidian", bg: "#09090b", panel: "#111218", border: "#27272a", text: "#f4f4f5", muted: "#a1a1aa", accent: "#818cf8", accentBg: "rgba(99,102,241,0.18)", ok: "#34d399" },
-    { id: "catppuccin", name: "Catppuccin", bg: "#1e1e2e", panel: "#181825", border: "#313244", text: "#cdd6f4", muted: "#a6adc8", accent: "#cba6f7", accentBg: "rgba(203,166,247,0.16)", ok: "#a6e3a1" },
-    { id: "tokyo-night", name: "Tokyo Night", bg: "#1a1b26", panel: "#16161e", border: "#292e42", text: "#c0caf5", muted: "#7aa2f7", accent: "#7dcfff", accentBg: "rgba(125,207,255,0.14)", ok: "#9ece6a" },
-    { id: "dracula", name: "Dracula", bg: "#282a36", panel: "#21222c", border: "#44475a", text: "#f8f8f2", muted: "#bd93f9", accent: "#ff79c6", accentBg: "rgba(255,121,198,0.16)", ok: "#50fa7b" },
-    { id: "gruvbox", name: "Gruvbox", bg: "#282828", panel: "#1d2021", border: "#504945", text: "#ebdbb2", muted: "#a89984", accent: "#fabd2f", accentBg: "rgba(250,189,47,0.16)", ok: "#b8bb26" },
-    { id: "nord", name: "Nord", bg: "#2e3440", panel: "#242933", border: "#434c5e", text: "#eceff4", muted: "#88c0d0", accent: "#8fbcbb", accentBg: "rgba(143,188,187,0.16)", ok: "#a3be8c" },
-    { id: "solarized", name: "Solarized", bg: "#002b36", panel: "#073642", border: "#586e75", text: "#fdf6e3", muted: "#93a1a1", accent: "#2aa198", accentBg: "rgba(42,161,152,0.18)", ok: "#859900" },
-    { id: "monokai", name: "Monokai", bg: "#2d2a2e", panel: "#221f22", border: "#5b595c", text: "#fcfcfa", muted: "#939293", accent: "#ffd866", accentBg: "rgba(255,216,102,0.16)", ok: "#a9dc76" },
-    { id: "matrix", name: "Matrix CRT", bg: "#020a04", panel: "#041408", border: "#0f3d1c", text: "#4ade80", muted: "#22c55e", accent: "#86efac", accentBg: "rgba(74,222,128,0.14)", ok: "#bbf7d0" }
-  ];
-
-  const bridge = window.AndroidTui || null;
-  function loadStore(key, fallback) {
-    try {
-      const raw = bridge ? bridge.loadState(key) : localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch { return fallback; }
-  }
-  function saveStore(key, val) {
-    const s = JSON.stringify(val);
-    if (bridge) bridge.saveState(key, s);
-    else localStorage.setItem(key, s);
-  }
-
-  let themeIdx = loadStore("tui_theme_idx", 0);
-  let channels = loadStore("tui_channels", [
-    { id: "ch_nasa", name: "NASA Public TV (HLS)", group: "Science", url: "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8", fav: false }
-  ]);
-  let watchItems = loadStore("tui_watch_items", []);
-  let favorites = loadStore("tui_favs", []);
-  let serverUrl = loadStore("tui_server_url", "");
-  let activeTab = "tv";
-  let selectedGroup = "All";
-  let cursor = 0;
-  let activeHls = null;
-  let currentPlaying = null;
-
-  function setStatus(msg) {
-    document.getElementById("statusLine").textContent = msg;
-  }
-
-  function applyTheme(idx) {
-    themeIdx = (idx + THEMES.length) % THEMES.length;
-    const t = THEMES[themeIdx];
-    const r = document.documentElement.style;
-    r.setProperty("--bg", t.bg);
-    r.setProperty("--panel", t.panel);
-    r.setProperty("--border", t.border);
-    r.setProperty("--text", t.text);
-    r.setProperty("--muted", t.muted);
-    r.setProperty("--accent", t.accent);
-    r.setProperty("--accent-bg", t.accentBg);
-    r.setProperty("--ok", t.ok);
-    document.getElementById("themeBadge").textContent = t.name;
-    saveStore("tui_theme_idx", themeIdx);
-  }
-
-  function parseM3u(text) {
-    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const out = [];
-    let pending = null;
-    for (const line of lines) {
-      if (line.startsWith("#EXTM3U")) continue;
-      if (line.startsWith("#EXTINF")) {
-        const comma = line.indexOf(",");
-        const name = comma >= 0 ? line.slice(comma + 1).trim() : "Live Channel";
-        const gm = /group-title="([^"]*)"/i.exec(line);
-        pending = { name: name || "Live Channel", group: (gm && gm[1]) || "General" };
-        continue;
+    const DEFAULT_VIDEOS = [
+      {
+        videoId: "aqz-KE-bpKQ",
+        title: "Big Buck Bunny 60fps 4K — Official Blender Foundation YouTube",
+        channelTitle: "Blender Foundation",
+        description: "Ad-free youtube-nocookie playback.",
+        thumbnailUrl: "https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg",
+        isLive: false,
+        isShort: false,
+        url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+        publishedAt: "Featured"
+      },
+      {
+        videoId: "R6MlUcmOul8",
+        title: "Tears of Steel 4K — Official Blender Foundation",
+        channelTitle: "Blender Foundation",
+        description: "Open sci-fi short film.",
+        thumbnailUrl: "https://i.ytimg.com/vi/R6MlUcmOul8/hqdefault.jpg",
+        isLive: false,
+        isShort: false,
+        url: "https://www.youtube.com/watch?v=R6MlUcmOul8",
+        publishedAt: "Featured"
       }
-      if (line.startsWith("#")) continue;
-      if (/^https?:\/\//i.test(line)) {
-        out.push({
-          id: "ch_" + Math.random().toString(36).slice(2, 9),
-          name: pending ? pending.name : "Stream",
-          group: pending ? pending.group : "General",
-          url: line,
-          fav: false
-        });
-      }
-      pending = null;
+    ];
+
+    const state = {
+      activeTab: "home",
+      category: "all",
+      format: "all",
+      hideShorts: false,
+      customNode: "",
+      serverUrl: "",
+      videos: [...DEFAULT_VIDEOS],
+      favorites: [],
+      history: [],
+      downloads: [],
+      searchResults: [],
+      searchQuery: "",
+      searchPage: 1,
+      activeVideo: null,
+      hlsInstance: null,
+      pendingRequests: {}
+    };
+
+    function persist() {
+      const saved = {
+        hideShorts: state.hideShorts,
+        customNode: state.customNode,
+        serverUrl: state.serverUrl,
+        videos: state.videos.slice(0, 60),
+        favorites: state.favorites.slice(0, 60),
+        history: state.history.slice(0, 40),
+        downloads: state.downloads.slice(0, 30)
+      };
+      const raw = JSON.stringify(saved);
+      try { localStorage.setItem(STORAGE_KEY, raw); } catch (_) {}
+      if (bridge) { try { bridge.saveState(STORAGE_KEY, raw); } catch (_) {} }
     }
-    return out;
-  }
 
-  function extractYouTubeId(url) {
-    try {
-      const u = new URL(url);
-      if (u.hostname.includes("youtu.be")) return u.pathname.slice(1).split("/")[0];
-      if (u.pathname.startsWith("/shorts/")) return u.pathname.split("/")[2];
-      if (u.pathname.startsWith("/live/")) return u.pathname.split("/")[2];
-      return u.searchParams.get("v");
-    } catch { return null; }
-  }
+    function hydrate() {
+      let raw = "";
+      if (bridge) { try { raw = bridge.loadState(STORAGE_KEY) || ""; } catch (_) {} }
+      if (!raw) { try { raw = localStorage.getItem(STORAGE_KEY) || ""; } catch (_) {} }
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          state.hideShorts = Boolean(parsed.hideShorts);
+          state.customNode = parsed.customNode || "";
+          state.serverUrl = parsed.serverUrl || "";
+          if (Array.isArray(parsed.videos) && parsed.videos.length) state.videos = parsed.videos;
+          if (Array.isArray(parsed.favorites)) state.favorites = parsed.favorites;
+          if (Array.isArray(parsed.history)) state.history = parsed.history;
+          if (Array.isArray(parsed.downloads)) state.downloads = parsed.downloads;
+        } catch (_) {}
+      }
+      document.getElementById("customNodeInput").value = state.customNode;
+      document.getElementById("serverUrlInput").value = state.serverUrl;
+      document.getElementById("hideShortsBtn").textContent = "Hide Shorts: " + (state.hideShorts ? "ON" : "OFF");
+    }
 
-  function playItem(item) {
-    currentPlaying = item;
-    if (activeHls) { activeHls.destroy(); activeHls = null; }
-    const vp = document.getElementById("viewport");
-    vp.innerHTML = "";
-    document.getElementById("nowTitle").textContent = item.title || item.name;
-    document.getElementById("nowSub").textContent = item.sub || item.group || "Stream";
-    const dlBtn = document.getElementById("btnDownload");
-    if (item.downloadUrl) {
-      dlBtn.style.display = "inline-block";
-      dlBtn.onclick = () => {
-        if (bridge) {
-          const res = JSON.parse(bridge.downloadMedia(item.downloadUrl, (item.title || "media") + ".mp4"));
-          setStatus(res.ok ? "Downloading " + res.fileName : res.error);
+    function esc(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showNotice(text) {
+      const el = document.getElementById("globalNotice");
+      if (!text) { el.classList.add("hidden"); return; }
+      el.textContent = text;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 4500);
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ["home", "music", "downloads", "settings"].forEach((name) => {
+        document.getElementById("tab-" + name).classList.toggle("hidden", name !== tab);
+      });
+      document.querySelectorAll(".nav-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
+      });
+      renderAll();
+    }
+
+    function setFormat(fmt, btn) {
+      state.format = fmt;
+      document.querySelectorAll(".fmt-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    }
+
+    function setCategory(cat, btn) {
+      state.category = cat;
+      document.querySelectorAll(".cat-chip").forEach((b) => b.classList.toggle("active", b === btn));
+      renderHomeGrid();
+    }
+
+    function clearSearch() {
+      state.searchQuery = "";
+      state.searchResults = [];
+      state.searchPage = 1;
+      document.getElementById("searchInput").value = "";
+      document.getElementById("clearSearchBtn").classList.add("hidden");
+      document.getElementById("searchResultsWrap").classList.add("hidden");
+    }
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      document.getElementById("clearSearchBtn").classList.toggle("hidden", !e.target.value);
+    });
+
+    function runNativeSearch(query, format, page, append) {
+      if (!query) return;
+      const btn = document.getElementById("searchSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "Searching...";
+
+      const reqId = "req_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+      state.pendingRequests[reqId] = (res) => {
+        btn.disabled = false;
+        btn.textContent = "Search";
+        if (!res || !res.ok) {
+          showNotice((res && res.error) || "Search temporarily unavailable.");
+          return;
+        }
+        const items = Array.isArray(res.results) ? res.results : [];
+        state.searchResults = append ? [...state.searchResults, ...items] : items;
+        document.getElementById("engineBadgeText").textContent =
+          (res.engine === "youtube_direct" ? "Failover · Direct YT" : "Fast Invidious") +
+          (res.latencyMs ? " · " + res.latencyMs + "ms" : "");
+        renderSearchResults();
+      };
+
+      if (bridge && typeof bridge.searchYouTubeAsync === "function") {
+        bridge.searchYouTubeAsync(reqId, query, format, page, state.customNode || "");
+      } else {
+        // Fallback browser preview outside APK
+        delete state.pendingRequests[reqId];
+        btn.disabled = false;
+        btn.textContent = "Search";
+        showNotice("Native Kotlin multi-engine search runs inside the Android APK.");
+      }
+    }
+
+    window.__omnipulseSearchDone = function (reqId, jsonStr) {
+      const cb = state.pendingRequests[reqId];
+      if (!cb) return;
+      delete state.pendingRequests[reqId];
+      try { cb(JSON.parse(jsonStr)); } catch (_) { cb({ ok: false, error: "Invalid search payload" }); }
+    };
+
+    window.__omnipulseChannelDone = function (reqId, jsonStr) {
+      const cb = state.pendingRequests[reqId];
+      if (!cb) return;
+      delete state.pendingRequests[reqId];
+      try { cb(JSON.parse(jsonStr)); } catch (_) { cb({ ok: false, error: "Invalid RSS payload" }); }
+    };
+
+    function handleSearchSubmit(e) {
+      e.preventDefault();
+      const q = document.getElementById("searchInput").value.trim();
+      if (!q) return;
+      state.searchQuery = q;
+      state.searchPage = 1;
+      document.getElementById("clearSearchBtn").classList.remove("hidden");
+      closePlayer();
+      runNativeSearch(q, state.format, 1, false);
+    }
+
+    function quickSearch(q, fmt) {
+      document.getElementById("searchInput").value = q;
+      document.getElementById("clearSearchBtn").classList.remove("hidden");
+      state.format = fmt;
+      state.searchQuery = q;
+      state.searchPage = 1;
+      document.querySelectorAll(".fmt-btn").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-fmt") === fmt);
+      });
+      closePlayer();
+      runNativeSearch(q, fmt, 1, false);
+    }
+
+    function loadMoreResults() {
+      if (!state.searchQuery) return;
+      state.searchPage += 1;
+      runNativeSearch(state.searchQuery, state.format, state.searchPage, true);
+    }
+
+    function extractVideoId(url) {
+      const m = url.match(/(?:v=|youtu\.be\/|\/shorts\/|\/live\/|\/embed\/)([A-Za-z0-9_-]{11})/);
+      return m ? m[1] : null;
+    }
+
+    function handlePasteWatch(e) {
+      e.preventDefault();
+      const url = document.getElementById("pasteUrlInput").value.trim();
+      if (!url) return;
+      const vid = extractVideoId(url);
+      const item = vid
+        ? {
+            videoId: vid,
+            title: "Direct YouTube Stream (" + vid + ")",
+            channelTitle: "Direct Link",
+            description: url,
+            thumbnailUrl: "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg",
+            isLive: url.includes("/live/"),
+            isShort: url.includes("/shorts/"),
+            url
+          }
+        : {
+            videoId: "stream_" + Date.now(),
+            title: "Direct Stream",
+            channelTitle: "Media Stream",
+            description: url,
+            thumbnailUrl: "",
+            isLive: url.includes(".m3u8"),
+            isShort: false,
+            url,
+            directStreamUrl: url
+          };
+      document.getElementById("pasteUrlInput").value = "";
+      playItem(item);
+    }
+
+    function playItem(item) {
+      state.activeVideo = item;
+      if (!state.videos.some((v) => v.videoId === item.videoId)) {
+        state.videos.unshift(item);
+      }
+      state.history = [item, ...state.history.filter((h) => h.videoId !== item.videoId)].slice(0, 40);
+      persist();
+
+      if (state.activeTab !== "home") switchTab("home");
+      const panel = document.getElementById("theaterPanel");
+      const stage = document.getElementById("playerStage");
+      panel.classList.remove("hidden");
+
+      if (state.hlsInstance) {
+        try { state.hlsInstance.destroy(); } catch (_) {}
+        state.hlsInstance = null;
+      }
+
+      if (item.directStreamUrl) {
+        stage.innerHTML = '<video id="nativeVideo" controls autoplay playsinline></video>';
+        const videoEl = document.getElementById("nativeVideo");
+        if (item.directStreamUrl.includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
+          const hls = new window.Hls();
+          hls.loadSource(item.directStreamUrl);
+          hls.attachMedia(videoEl);
+          state.hlsInstance = hls;
         } else {
-          window.open(item.downloadUrl, "_blank");
+          videoEl.src = item.directStreamUrl;
+        }
+      } else {
+        const embedSrc = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(item.videoId) + "?rel=0&modestbranding=1&autoplay=1";
+        stage.innerHTML = '<iframe src="' + embedSrc + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>';
+      }
+
+      document.getElementById("playerTitle").textContent = item.title;
+      document.getElementById("playerAuthor").textContent = item.channelTitle || "Creator";
+      document.getElementById("playerKindBadge").textContent = item.isLive ? "LIVE STREAM" : (item.isShort ? "SHORT" : "AD-FREE VIDEO");
+      document.getElementById("openOriginalLink").href = item.url || "#";
+      updateFavBtn();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function closePlayer() {
+      if (state.hlsInstance) {
+        try { state.hlsInstance.destroy(); } catch (_) {}
+        state.hlsInstance = null;
+      }
+      document.getElementById("playerStage").innerHTML = "";
+      document.getElementById("theaterPanel").classList.add("hidden");
+      state.activeVideo = null;
+    }
+
+    function updateFavBtn() {
+      const btn = document.getElementById("favToggleBtn");
+      if (!state.activeVideo) return;
+      const isFav = state.favorites.includes(state.activeVideo.videoId);
+      btn.textContent = isFav ? "★ Saved in Favorites" : "☆ Favorite";
+    }
+
+    function toggleActiveFavorite() {
+      if (!state.activeVideo) return;
+      const id = state.activeVideo.videoId;
+      if (state.favorites.includes(id)) {
+        state.favorites = state.favorites.filter((x) => x !== id);
+      } else {
+        state.favorites.unshift(id);
+      }
+      persist();
+      updateFavBtn();
+      renderHomeGrid();
+    }
+
+    function videoCardHtml(item, idx, sourceArrName) {
+      const thumb = item.thumbnailUrl
+        ? '<img src="' + esc(item.thumbnailUrl) + '" loading="lazy" alt="" />'
+        : '<div style="display:flex;height:100%;align-items:center;justify-content:center;color:#71717a;font-size:12px;">STREAM</div>';
+      const badgeClass = item.isLive ? "badge-overlay badge-live" : "badge-overlay";
+      const badgeLabel = item.isLive ? "LIVE" : (item.isShort ? "SHORT" : "VIDEO");
+      return '<article class="video-card" onclick="playFromList(\'' + sourceArrName + '\',' + idx + ')">' +
+        '<div class="thumb-wrap">' + thumb + '<span class="' + badgeClass + '">' + badgeLabel + '</span></div>' +
+        '<div class="card-body">' +
+          '<div class="card-title">' + esc(item.title) + '</div>' +
+          '<div class="card-meta"><span>' + esc(item.channelTitle) + '</span><span>' + esc(item.publishedAt || "") + '</span></div>' +
+        '</div></article>';
+    }
+
+    window.playFromList = function (listName, idx) {
+      const src = listName === "search" ? state.searchResults : filteredFeedVideos();
+      if (src[idx]) playItem(src[idx]);
+    };
+
+    function renderSearchResults() {
+      const wrap = document.getElementById("searchResultsWrap");
+      const grid = document.getElementById("searchResultsGrid");
+      const title = document.getElementById("searchResultsTitle");
+      if (!state.searchResults.length) {
+        wrap.classList.add("hidden");
+        return;
+      }
+      wrap.classList.remove("hidden");
+      title.textContent = "Search Results (" + state.searchResults.length + ")";
+      grid.innerHTML = state.searchResults.map((it, idx) => videoCardHtml(it, idx, "search")).join("");
+    }
+
+    function filteredFeedVideos() {
+      if (state.category === "favorites") {
+        return state.videos.filter((v) => state.favorites.includes(v.videoId));
+      }
+      if (state.category === "history") {
+        return state.history;
+      }
+      if (state.category === "live") {
+        return state.videos.filter((v) => v.isLive);
+      }
+      if (state.category === "short") {
+        return state.videos.filter((v) => v.isShort);
+      }
+      if (state.category === "video") {
+        return state.videos.filter((v) => !v.isShort && !v.isLive);
+      }
+      return state.videos;
+    }
+
+    function renderHomeGrid() {
+      const list = filteredFeedVideos();
+      document.getElementById("feedCountLabel").textContent = list.length + " items";
+      const grid = document.getElementById("homeGrid");
+      if (!list.length) {
+        grid.innerHTML = '<div class="panel-card" style="text-align:center;color:#a1a1aa;font-size:13px;">No items in this category yet. Search above or follow a channel in Music &amp; RSS!</div>';
+        return;
+      }
+      grid.innerHTML = list.map((it, idx) => videoCardHtml(it, idx, "feed")).join("");
+    }
+
+    function toggleHideShorts() {
+      state.hideShorts = !state.hideShorts;
+      document.getElementById("hideShortsBtn").textContent = "Hide Shorts: " + (state.hideShorts ? "ON" : "OFF");
+      persist();
+      renderMusicList();
+    }
+
+    function handleRssSubscribe(e) {
+      e.preventDefault();
+      const input = document.getElementById("rssInput").value.trim();
+      if (!input) return;
+      const btn = document.getElementById("rssBtn");
+      btn.disabled = true;
+      btn.textContent = "Adding...";
+      const reqId = "rss_" + Date.now();
+      state.pendingRequests[reqId] = (res) => {
+        btn.disabled = false;
+        btn.textContent = "+ RSS";
+        if (!res || !res.ok) {
+          showNotice((res && res.error) || "Could not follow channel RSS feed.");
+          return;
+        }
+        const vids = Array.isArray(res.videos) ? res.videos : [];
+        let added = 0;
+        for (const v of vids.reverse()) {
+          if (!state.videos.some((x) => x.videoId === v.videoId)) {
+            state.videos.unshift(v);
+            added++;
+          }
+        }
+        document.getElementById("rssInput").value = "";
+        persist();
+        renderAll();
+        showNotice("Followed " + (res.channelTitle || input) + " (" + added + " videos added)");
+      };
+      if (bridge && typeof bridge.followYouTubeChannelAsync === "function") {
+        bridge.followYouTubeChannelAsync(reqId, input);
+      } else {
+        delete state.pendingRequests[reqId];
+        btn.disabled = false;
+        btn.textContent = "+ RSS";
+      }
+    }
+
+    function renderMusicList() {
+      const listEl = document.getElementById("musicList");
+      const items = state.videos.filter((v) => !state.hideShorts || !v.isShort);
+      document.getElementById("musicFeedCount").textContent = items.length + " tracks";
+      listEl.innerHTML = items.slice(0, 30).map((it, idx) =>
+        '<div class="row-item" style="cursor:pointer;" onclick="playMusicIdx(' + idx + ')">' +
+          '<div style="min-width:0;flex:1;">' +
+            '<div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(it.title) + '</div>' +
+            '<div style="font-size:11px;color:#a1a1aa;">' + esc(it.channelTitle) + '</div>' +
+          '</div>' +
+          '<span style="color:#fb7185;font-weight:700;font-size:12px;">Play</span>' +
+        '</div>'
+      ).join("");
+    }
+
+    window.playMusicIdx = function (idx) {
+      const items = state.videos.filter((v) => !state.hideShorts || !v.isShort);
+      if (items[idx]) playItem(items[idx]);
+    };
+
+    function triggerAndroidDownload() {
+      const url = document.getElementById("dlUrlInput").value.trim();
+      const name = document.getElementById("dlNameInput").value.trim() || ("omnipulse_" + Date.now() + ".mp4");
+      if (!url) { showNotice("Paste a valid direct media URL first."); return; }
+      if (bridge && typeof bridge.downloadMedia === "function") {
+        try {
+          const res = JSON.parse(bridge.downloadMedia(url, name));
+          if (res.ok) {
+            state.downloads.unshift({ fileName: res.fileName, url, at: new Date().toLocaleTimeString() });
+            persist();
+            renderDownloads();
+            showNotice("Queued in Android Downloads: " + res.fileName);
+            return;
+          }
+          showNotice(res.error || "Download failed.");
+        } catch (err) {
+          showNotice("Download bridge error.");
+        }
+      } else {
+        showNotice("Native DownloadManager runs inside the Android APK.");
+      }
+    }
+
+    function renderDownloads() {
+      const el = document.getElementById("downloadsList");
+      if (!state.downloads.length) {
+        el.innerHTML = '<div class="section-sub">No downloads queued yet.</div>';
+        return;
+      }
+      el.innerHTML = state.downloads.map((d) =>
+        '<div class="row-item"><div><div style="font-size:13px;font-weight:600;">' + esc(d.fileName) +
+        '</div><div class="section-sub">' + esc(d.at) + '</div></div><span style="color:#34d399;font-size:11px;font-weight:700;">Queued</span></div>'
+      ).join("");
+    }
+
+    function runEngineBenchmark() {
+      const out = document.getElementById("probeOutput");
+      const btn = document.getElementById("probeBtn");
+      btn.disabled = true;
+      btn.textContent = "Testing...";
+      out.textContent = "Racing Invidious nodes and Direct YouTube fallback...";
+      const reqId = "probe_" + Date.now();
+      state.pendingRequests[reqId] = (res) => {
+        btn.disabled = false;
+        btn.textContent = "Test Speed";
+        if (res && res.ok) {
+          out.textContent = "Fastest active engine: " + res.engine + " (" + res.instanceUsed + ") in " + res.latencyMs + "ms.";
+          document.getElementById("engineBadgeText").textContent = (res.engine === "youtube_direct" ? "Direct YT" : "Invidious") + " · " + res.latencyMs + "ms";
+        } else {
+          out.textContent = (res && res.error) || "Probe failed. Check internet connection.";
         }
       };
-    } else {
-      dlBtn.style.display = "none";
-    }
-
-    const ytId = extractYouTubeId(item.url);
-    if (ytId) {
-      const iframe = document.createElement("iframe");
-      iframe.src = "https://www.youtube-nocookie.com/embed/" + ytId + "?rel=0&modestbranding=1";
-      iframe.allowFullscreen = true;
-      vp.appendChild(iframe);
-      return;
-    }
-
-    const video = document.createElement("video");
-    video.controls = true;
-    video.playsInline = true;
-    video.autoplay = true;
-    vp.appendChild(video);
-
-    if (item.url.toLowerCase().includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
-      activeHls = new window.Hls();
-      activeHls.loadSource(item.url);
-      activeHls.attachMedia(video);
-    } else {
-      video.src = item.url;
-    }
-    setStatus("Playing: " + (item.title || item.name));
-  }
-
-  function getActiveList() {
-    const q = (document.getElementById("cmdInput").value || "").trim().toLowerCase();
-    const filter = q.startsWith("/") ? "" : q;
-    if (activeTab === "tv") {
-      return channels.filter((c) => (selectedGroup === "All" || c.group === selectedGroup) && (!filter || c.name.toLowerCase().includes(filter)));
-    }
-    if (activeTab === "feed") {
-      return watchItems.filter((w) => !filter || w.title.toLowerCase().includes(filter));
-    }
-    if (activeTab === "library") {
-      return favorites;
-    }
-    return [];
-  }
-
-  function render() {
-    document.querySelectorAll(".tab").forEach((el) => {
-      el.classList.toggle("active", el.getAttribute("data-tab") === activeTab);
-    });
-
-    const strip = document.getElementById("groupStrip");
-    if (activeTab === "tv" && channels.length > 0) {
-      const groups = ["All", ...Array.from(new Set(channels.map((c) => c.group)))];
-      strip.style.display = "flex";
-      strip.innerHTML = "";
-      groups.forEach((g) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "btn" + (selectedGroup === g ? " btn-accent" : "");
-        b.textContent = g;
-        b.onclick = () => { selectedGroup = g; cursor = 0; render(); };
-        strip.appendChild(b);
-      });
-    } else {
-      strip.style.display = "none";
-    }
-
-    const rowsEl = document.getElementById("rows");
-    rowsEl.innerHTML = "";
-
-    if (activeTab === "server") {
-      const box = document.createElement("div");
-      box.style.padding = "14px";
-      box.innerHTML = `
-        <div style="font-weight:700;margin-bottom:6px">Pair with Desktop OmniPulse Server</div>
-        <div style="font-size:11px;color:var(--muted);margin-bottom:10px">Enter your PC LAN URL (e.g. http://192.168.1.50:3010) to sync YouTube RSS feeds, Instagram Reels, and Creator Vault downloads to this Android device.</div>
-        <div style="display:flex;gap:6px">
-          <input id="srvInput" type="url" value="${serverUrl}" placeholder="http://192.168.1.50:3010" style="flex:1;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;font-family:inherit;font-size:12px"/>
-          <button id="srvSyncBtn" class="btn btn-accent" type="button">Sync</button>
-        </div>`;
-      rowsEl.appendChild(box);
-      document.getElementById("srvSyncBtn").onclick = () => syncServer(document.getElementById("srvInput").value);
-      return;
-    }
-
-    const list = getActiveList();
-    if (list.length === 0) {
-      const empty = document.createElement("div");
-      empty.style.padding = "20px";
-      empty.style.textAlign = "center";
-      empty.style.fontSize = "12px";
-      empty.style.color = "var(--muted)";
-      empty.textContent = activeTab === "tv" ? "Tap + M3U to import channels." : "Empty list. Use /watch <url> or sync Server.";
-      rowsEl.appendChild(empty);
-      return;
-    }
-
-    cursor = Math.max(0, Math.min(cursor, list.length - 1));
-    list.forEach((item, idx) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "row" + (idx === cursor ? " selected" : "");
-      const isFav = item.fav || favorites.some((f) => f.id === item.id);
-      btn.innerHTML = `
-        <span style="color:var(--accent)">${idx === cursor ? "▶" : " "}</span>
-        <span class="tag">${item.group || item.platform || "STR"}</span>
-        <span class="row-title">${item.name || item.title}</span>
-        <span>${isFav ? "★" : ""}</span>`;
-      btn.onclick = () => { cursor = idx; playItem(item); render(); };
-      rowsEl.appendChild(btn);
-    });
-  }
-
-  async function syncServer(url) {
-    const clean = (url || "").trim().replace(/\/$/, "");
-    if (!clean) return;
-    serverUrl = clean;
-    saveStore("tui_server_url", serverUrl);
-    setStatus("Syncing from " + serverUrl + "...");
-    try {
-      let jsonText = "";
-      if (bridge) {
-        const res = JSON.parse(bridge.fetchUrl(serverUrl + "/api/media"));
-        if (!res.ok) throw new Error(res.error || "HTTP " + res.status);
-        jsonText = res.body;
+      if (bridge && typeof bridge.searchYouTubeAsync === "function") {
+        bridge.searchYouTubeAsync(reqId, "music", "video", 1, state.customNode || "");
       } else {
-        const r = await fetch(serverUrl + "/api/media");
-        jsonText = await r.text();
-      }
-      const data = JSON.parse(jsonText);
-      watchItems = (data.assets || []).map((a) => ({
-        id: a.id,
-        title: a.title,
-        platform: a.platform.toUpperCase(),
-        sub: a.authorName || a.platform,
-        url: a.remoteUrl || (serverUrl + "/api/media/" + a.id + "/stream"),
-        downloadUrl: a.downloadAllowed ? (serverUrl + "/api/media/" + a.id + "/download?format=original&quality=best") : null
-      }));
-      saveStore("tui_watch_items", watchItems);
-      activeTab = "feed";
-      cursor = 0;
-      setStatus("Synced " + watchItems.length + " items from OmniPulse!");
-      render();
-    } catch (e) {
-      setStatus("Sync failed: " + (e.message || e));
-    }
-  }
-
-  function toggleFav() {
-    const list = getActiveList();
-    const item = list[cursor];
-    if (!item) return;
-    const exists = favorites.findIndex((f) => f.id === item.id);
-    if (exists >= 0) favorites.splice(exists, 1);
-    else favorites.unshift(item);
-    saveStore("tui_favs", favorites);
-    setStatus("Updated favorites (" + favorites.length + ")");
-    render();
-  }
-
-  document.querySelectorAll(".tab").forEach((t) => {
-    t.onclick = () => { activeTab = t.getAttribute("data-tab"); cursor = 0; render(); };
-  });
-  document.getElementById("btnTheme").onclick = () => applyTheme(themeIdx + 1);
-  document.getElementById("btnM3u").onclick = () => document.getElementById("m3uModal").classList.add("open");
-  document.getElementById("closeM3u").onclick = () => document.getElementById("m3uModal").classList.remove("open");
-  document.getElementById("btnHelp").onclick = () => document.getElementById("helpModal").classList.add("open");
-  document.getElementById("closeHelp").onclick = () => document.getElementById("helpModal").classList.remove("open");
-
-  document.getElementById("keyUp").onclick = () => { cursor = Math.max(0, cursor - 1); render(); };
-  document.getElementById("keyDown").onclick = () => { const len = getActiveList().length; cursor = Math.min(cursor + 1, Math.max(0, len - 1)); render(); };
-  document.getElementById("keyPlay").onclick = () => { const item = getActiveList()[cursor]; if (item) playItem(item); };
-  document.getElementById("keyFav").onclick = toggleFav;
-  document.getElementById("keyCmd").onclick = () => { const i = document.getElementById("cmdInput"); i.value = "/"; i.focus(); };
-
-  document.getElementById("cmdInput").oninput = () => { cursor = 0; render(); };
-  document.getElementById("cmdForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const raw = document.getElementById("cmdInput").value.trim();
-    if (!raw.startsWith("/")) {
-      const item = getActiveList()[cursor];
-      if (item) playItem(item);
-      return;
-    }
-    const parts = raw.slice(1).split(/\s+/);
-    const cmd = (parts[0] || "").toLowerCase();
-    const arg = parts.slice(1).join(" ").trim();
-    document.getElementById("cmdInput").value = "";
-
-    if (cmd === "help") document.getElementById("helpModal").classList.add("open");
-    else if (cmd === "m3u") {
-      if (arg) document.getElementById("m3uUrl").value = arg;
-      document.getElementById("m3uModal").classList.add("open");
-    } else if (cmd === "theme") {
-      const found = THEMES.findIndex((t) => t.id === arg.toLowerCase() || t.name.toLowerCase().includes(arg.toLowerCase()));
-      applyTheme(found >= 0 ? found : themeIdx + 1);
-    } else if (cmd === "server" && arg) {
-      await syncServer(arg);
-    } else if (cmd === "watch" && arg) {
-      const item = { id: "w_" + Date.now(), title: arg, sub: "Direct URL", url: arg };
-      watchItems.unshift(item);
-      saveStore("tui_watch_items", watchItems);
-      playItem(item);
-      activeTab = "feed";
-      render();
-    } else {
-      setStatus("Unknown command: /" + cmd);
-    }
-  };
-
-  document.getElementById("m3uForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const url = document.getElementById("m3uUrl").value.trim();
-    let text = document.getElementById("m3uText").value.trim();
-    if (!text && url) {
-      if (bridge) {
-        const res = JSON.parse(bridge.fetchUrl(url));
-        if (!res.ok) { setStatus("M3U fetch failed: " + (res.error || res.status)); return; }
-        text = res.body;
-      } else {
-        const r = await fetch(url);
-        text = await r.text();
+        delete state.pendingRequests[reqId];
+        btn.disabled = false;
+        btn.textContent = "Test Speed";
       }
     }
-    const parsed = parseM3u(text);
-    if (parsed.length === 0) { setStatus("No valid channels found in M3U."); return; }
-    channels = parsed;
-    saveStore("tui_channels", channels);
-    document.getElementById("m3uModal").classList.remove("open");
-    activeTab = "tv";
-    cursor = 0;
-    setStatus("Imported " + parsed.length + " channels!");
-    render();
-  };
 
-  window.__tuiDpad = (dir) => {
-    if (dir === "up") document.getElementById("keyUp").click();
-    else if (dir === "down") document.getElementById("keyDown").click();
-    else if (dir === "enter" || dir === "play") document.getElementById("keyPlay").click();
-  };
-
-  window.__tuiHandleBack = () => {
-    for (const id of ["m3uModal", "helpModal"]) {
-      const el = document.getElementById(id);
-      if (el.classList.contains("open")) { el.classList.remove("open"); return true; }
+    function saveCustomNode() {
+      state.customNode = document.getElementById("customNodeInput").value.trim();
+      persist();
+      showNotice(state.customNode ? "Saved custom node: " + state.customNode : "Using automatic global failover.");
     }
-    return false;
-  };
 
-  if (bridge) {
-    try {
-      const info = JSON.parse(bridge.getDeviceInfo());
-      document.getElementById("deviceBadge").textContent = info.model + " · API " + info.sdk;
-    } catch {}
-  }
+    function openHostedServer() {
+      const url = document.getElementById("serverUrlInput").value.trim();
+      if (!url || !/^https?:\/\//i.test(url)) {
+        showNotice("Enter a valid http:// or https:// OmniPulse server URL.");
+        return;
+      }
+      state.serverUrl = url;
+      persist();
+      window.location.href = url;
+    }
 
-  applyTheme(themeIdx);
-  render();
-})();
-</script>
+    // Optional TUI Drawer
+    function openTuiDrawer() { document.getElementById("tuiDrawer").classList.remove("hidden"); }
+    function closeTuiDrawer() { document.getElementById("tuiDrawer").classList.add("hidden"); }
+    function appendTuiLog(msg) {
+      const log = document.getElementById("tuiLog");
+      log.innerHTML += "<br/>" + esc(msg);
+      log.scrollTop = log.scrollHeight;
+    }
+    function handleTuiCommand(e) {
+      e.preventDefault();
+      const raw = document.getElementById("tuiCmdInput").value.trim();
+      if (!raw) return;
+      document.getElementById("tuiCmdInput").value = "";
+      appendTuiLog("> " + raw);
+      if (raw === "/clear") { document.getElementById("tuiLog").innerHTML = "Cleared."; return; }
+      if (raw.startsWith("/search ")) {
+        closeTuiDrawer();
+        quickSearch(raw.slice(8).trim(), "all");
+        return;
+      }
+      if (raw.startsWith("/m3u ") || /^https?:\/\//i.test(raw)) {
+        const u = raw.replace(/^\/m3u\s+/, "").trim();
+        closeTuiDrawer();
+        playItem({
+          videoId: "m3u_" + Date.now(),
+          title: "Live Stream (" + u + ")",
+          channelTitle: "TUI Stream",
+          description: u,
+          thumbnailUrl: "",
+          isLive: true,
+          isShort: false,
+          url: u,
+          directStreamUrl: u
+        });
+        return;
+      }
+      appendTuiLog("Unknown command. Try /search <query> or /m3u <url>");
+    }
+
+    window.__tuiHandleBack = function () {
+      if (!document.getElementById("tuiDrawer").classList.contains("hidden")) {
+        closeTuiDrawer();
+        return true;
+      }
+      if (state.activeVideo) {
+        closePlayer();
+        return true;
+      }
+      if (state.activeTab !== "home") {
+        switchTab("home");
+        return true;
+      }
+      return false;
+    };
+
+    function renderAll() {
+      renderSearchResults();
+      renderHomeGrid();
+      renderMusicList();
+      renderDownloads();
+    }
+
+    hydrate();
+    renderAll();
+  </script>
 </body>
 </html>

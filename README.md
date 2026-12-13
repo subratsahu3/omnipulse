@@ -4,7 +4,7 @@
   <p><strong>Ad-Free Social Video Hub, Free Open-Source Global YouTube Search &amp; Standalone Android MovieBox-TUI App</strong></p>
   <p>
     <a href="https://subratsahu3.github.io/omnipulse/"><strong>Live GitHub Page</strong></a> ·
-    <a href="https://github.com/subratsahu3/omnipulse/releases/latest"><strong>Download Android APK (v1.0.0)</strong></a>
+    <a href="https://github.com/subratsahu3/omnipulse/releases/latest"><strong>Download Android APK (v1.1.0)</strong></a>
   </p>
 </div>
 
@@ -16,7 +16,7 @@
 - **Open-Source Global YouTube Search (Zero API Key)**: Uses federated healthy public **Invidious** instances automatically—no Google Cloud setup or paid quota needed. Optional support for your own YouTube Data API v3 key, Google OAuth, or custom Invidious node stored encrypted locally (`AES-256-GCM`).
 - **YouTube & Music Hub (`/youtube`)**: Combined Video & Music view with OS Media Session controls, no-login YouTube RSS channel subscriptions (`@handle` or URL), Hide Shorts toggle, Favorites, and Watch History.
 - **Creator Vault & Downloads (`/downloads`)**: Upload creator media, import connected Instagram Graph reels/posts, and transcode/download high-quality MP4 video or MP3/M4A audio via `ffmpeg`.
-- **Standalone Android MovieBox-TUI App (`android-tui/`)**: Universal Kotlin/Android (`minSdk 24`–`targetSdk 36`) terminal interface with 9 TUI themes, D-pad & touch controls, M3U playlist import, HLS live TV playback, and Android `DownloadManager` saves.
+- **Standalone Android App (`android-tui/`)**: Universal Kotlin/Android (`minSdk 24`–`targetSdk 36`) app matching the website UI (Watch & Feed, Global Search with native multi-engine auto-failover, YouTube & Music RSS hub, Downloads via `DownloadManager`, plus optional M3U TUI mode).
 
 ---
 

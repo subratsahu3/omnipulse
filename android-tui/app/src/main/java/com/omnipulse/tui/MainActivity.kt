@@ -21,9 +21,16 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -31,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private lateinit var rootContainer: FrameLayout
+    private val bgExecutor: ExecutorService = Executors.newCachedThreadPool()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,10 +66,10 @@ class MainActivity : AppCompatActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                userAgentString = "$userAgentString OmniPulseTuiAndroid/1.0"
+                userAgentString = "$userAgentString OmniPulseAndroid/1.1"
             }
 
-            addJavascriptInterface(AndroidTuiBridge(this@MainActivity), "AndroidTui")
+            addJavascriptInterface(AndroidAppBridge(this@MainActivity, webView, bgExecutor), "AndroidTui")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
@@ -70,10 +78,7 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     val uri = request?.url ?: return false
                     val scheme = uri.scheme?.lowercase() ?: return false
-                    if (scheme == "file" || scheme == "http" || scheme == "https") {
-                        return false
-                    }
-                    return true
+                    return !(scheme == "file" || scheme == "http" || scheme == "https")
                 }
             }
 
@@ -152,7 +157,7 @@ class MainActivity : AppCompatActivity() {
             val mapped = when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> "up"
                 KeyEvent.KEYCODE_DPAD_DOWN -> "down"
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> "enter"
+                KeyEvent.KEYCODE_DPAD_CENTER -> "enter"
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "play"
                 else -> null
             }
@@ -168,12 +173,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        bgExecutor.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
 
-    class AndroidTuiBridge(private val context: Context) {
-        private val prefs = context.getSharedPreferences("omnipulse_tui_prefs", Context.MODE_PRIVATE)
+    class AndroidAppBridge(
+        private val activity: AppCompatActivity,
+        private val webView: WebView,
+        private val executor: ExecutorService,
+    ) {
+        private val prefs = activity.getSharedPreferences("omnipulse_tui_prefs", Context.MODE_PRIVATE)
+
+        @Volatile
+        private var cachedInstances: List<String> = emptyList()
+
+        @Volatile
+        private var cachedAtMs: Long = 0L
+
+        @Volatile
+        private var lastFastestInstance: String? = null
 
         @JavascriptInterface
         fun saveState(key: String, value: String) {
@@ -203,13 +222,311 @@ class MainActivity : AppCompatActivity() {
                     put("error", "Invalid HTTP(S) URL")
                 }.toString()
             }
+            return httpGet(rawUrl, connectTimeoutMs = 7_000, readTimeoutMs = 9_000).toString()
+        }
+
+        @JavascriptInterface
+        fun searchYouTubeAsync(
+            requestId: String,
+            query: String,
+            format: String,
+            page: Int,
+            customInstance: String,
+        ) {
+            executor.submit {
+                val started = System.currentTimeMillis()
+                val response = runMultiEngineSearch(query, format, page, customInstance, started)
+                val quoted = JSONObject.quote(response.toString())
+                val reqQuoted = JSONObject.quote(requestId)
+                activity.runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.__omnipulseSearchDone && window.__omnipulseSearchDone($reqQuoted, $quoted)",
+                        null,
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun followYouTubeChannelAsync(requestId: String, channelInput: String) {
+            executor.submit {
+                val payload = resolveAndFetchChannelRss(channelInput)
+                val quoted = JSONObject.quote(payload.toString())
+                val reqQuoted = JSONObject.quote(requestId)
+                activity.runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.__omnipulseChannelDone && window.__omnipulseChannelDone($reqQuoted, $quoted)",
+                        null,
+                    )
+                }
+            }
+        }
+
+        private fun runMultiEngineSearch(
+            query: String,
+            format: String,
+            page: Int,
+            customInstance: String,
+            startedMs: Long,
+        ): JSONObject {
+            val trimmedQ = query.trim()
+            if (trimmedQ.isEmpty()) {
+                return JSONObject().put("ok", false).put("error", "Enter a search query")
+            }
+
+            val candidates = ArrayList<String>()
+            val customTrim = customInstance.trim().trimEnd('/')
+            if (customTrim.isNotEmpty() && TuiCore.isAllowedHttpUrl(customTrim, allowLan = true)) {
+                candidates.add(customTrim)
+            }
+            lastFastestInstance?.let {
+                if (!candidates.contains(it)) candidates.add(it)
+            }
+
+            val discovered = discoverHealthyInvidious()
+            for (u in discovered) {
+                if (!candidates.contains(u)) candidates.add(u)
+            }
+
+            // Tier 1: Race up to 3 top Invidious nodes in parallel
+            if (candidates.isNotEmpty()) {
+                val firstBatch = candidates.take(3)
+                raceInvidiousNodes(firstBatch, trimmedQ, format, page)?.let { (node, items) ->
+                    lastFastestInstance = node
+                    return JSONObject().apply {
+                        put("ok", true)
+                        put("engine", "invidious")
+                        put("instanceUsed", node)
+                        put("latencyMs", System.currentTimeMillis() - startedMs)
+                        put("results", TuiCore.searchItemsToJsonArray(items))
+                    }
+                }
+            }
+
+            // Tier 2: Failover race remaining Invidious nodes + Direct YouTube HTML concurrently
+            val pool = Executors.newFixedThreadPool(4)
+            try {
+                val ecs = ExecutorCompletionService<Pair<String, List<SearchVideoItem>>?>(pool)
+                var taskCount = 0
+                for (node in candidates.drop(3).take(3)) {
+                    taskCount++
+                    ecs.submit(Callable {
+                        try {
+                            val items = querySingleInvidious(node, trimmedQ, format, page)
+                            if (items.isNotEmpty()) node to items else null
+                        } catch (_: Exception) {
+                            null
+                        }
+                    })
+                }
+                taskCount++
+                ecs.submit(Callable {
+                    try {
+                        val items = queryDirectYouTubeHtml(trimmedQ, format)
+                        if (items.isNotEmpty()) "https://www.youtube.com" to items else null
+                    } catch (_: Exception) {
+                        null
+                    }
+                })
+
+                val deadline = System.currentTimeMillis() + 6_500
+                repeat(taskCount) {
+                    val rem = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+                    val fut = ecs.poll(rem, TimeUnit.MILLISECONDS) ?: return@repeat
+                    val pair = try {
+                        fut.get()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (pair != null && pair.second.isNotEmpty()) {
+                        val (winnerUrl, items) = pair
+                        if (winnerUrl != "https://www.youtube.com") {
+                            lastFastestInstance = winnerUrl
+                        }
+                        return JSONObject().apply {
+                            put("ok", true)
+                            put("engine", if (winnerUrl == "https://www.youtube.com") "youtube_direct" else "invidious")
+                            put("instanceUsed", winnerUrl)
+                            put("latencyMs", System.currentTimeMillis() - startedMs)
+                            put("results", TuiCore.searchItemsToJsonArray(items))
+                        }
+                    }
+                }
+            } finally {
+                pool.shutdownNow()
+            }
+
+            return JSONObject().apply {
+                put("ok", false)
+                put("latencyMs", System.currentTimeMillis() - startedMs)
+                put("error", "All search engines timed out or unreachable. Check connection and retry.")
+            }
+        }
+
+        private fun discoverHealthyInvidious(): List<String> {
+            val now = System.currentTimeMillis()
+            if (cachedInstances.isNotEmpty() && now - cachedAtMs < 15 * 60_000L) {
+                return cachedInstances
+            }
+            return try {
+                val res = httpGet("https://api.invidious.io/instances.json?sort_by=health", 3_000, 3_500)
+                if (!res.optBoolean("ok", false)) return cachedInstances
+                val raw = JSONArray(res.optString("body", "[]"))
+                val out = ArrayList<String>()
+                for (i in 0 until raw.length()) {
+                    val pair = raw.optJSONArray(i) ?: continue
+                    val host = pair.optString(0, "")
+                    val meta = pair.optJSONObject(1) ?: continue
+                    if (!meta.optBoolean("api", false) || meta.optString("type") != "https") continue
+                    val uri = meta.optString("uri", "https://$host").trimEnd('/')
+                    if (TuiCore.isAllowedHttpUrl(uri)) {
+                        out.add(uri)
+                    }
+                    if (out.size >= 8) break
+                }
+                if (out.isNotEmpty()) {
+                    cachedInstances = out
+                    cachedAtMs = now
+                }
+                out
+            } catch (_: Exception) {
+                cachedInstances
+            }
+        }
+
+        private fun raceInvidiousNodes(
+            nodes: List<String>,
+            query: String,
+            format: String,
+            page: Int,
+        ): Pair<String, List<SearchVideoItem>>? {
+            if (nodes.isEmpty()) return null
+            val pool = Executors.newFixedThreadPool(nodes.size)
+            return try {
+                val ecs = ExecutorCompletionService<Pair<String, List<SearchVideoItem>>?>(pool)
+                for (node in nodes) {
+                    ecs.submit(Callable {
+                        try {
+                            val items = querySingleInvidious(node, query, format, page)
+                            if (items.isNotEmpty()) node to items else null
+                        } catch (_: Exception) {
+                            null
+                        }
+                    })
+                }
+                val deadline = System.currentTimeMillis() + 4_500
+                repeat(nodes.size) {
+                    val rem = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+                    val fut = ecs.poll(rem, TimeUnit.MILLISECONDS) ?: return@repeat
+                    val res = try {
+                        fut.get()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (res != null && res.second.isNotEmpty()) {
+                        return res
+                    }
+                }
+                null
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        private fun querySingleInvidious(
+            baseUrl: String,
+            query: String,
+            format: String,
+            page: Int,
+        ): List<SearchVideoItem> {
+            val encQ = URLEncoder.encode(if (format == "short") "$query #shorts" else query, "UTF-8")
+            val sb = StringBuilder("$baseUrl/api/v1/search?q=$encQ&type=video&page=${page.coerceAtLeast(1)}")
+            if (format == "live") sb.append("&features=live")
+            else if (format == "short") sb.append("&duration=short")
+            val res = httpGet(sb.toString(), connectTimeoutMs = 3_500, readTimeoutMs = 4_200)
+            if (!res.optBoolean("ok", false)) return emptyList()
+            val body = res.optString("body", "")
+            return TuiCore.parseInvidiousSearchJson(body, baseUrl)
+        }
+
+        private fun queryDirectYouTubeHtml(query: String, format: String): List<SearchVideoItem> {
+            val encQ = URLEncoder.encode(if (format == "short") "$query #shorts" else query, "UTF-8")
+            val sp = when (format) {
+                "video" -> "&sp=EgIQAQ%253D%253D"
+                "live" -> "&sp=EgJAAQ%253D%253D"
+                "short" -> "&sp=EgIYAQ%253D%253D"
+                else -> ""
+            }
+            val url = "https://www.youtube.com/results?search_query=$encQ$sp"
+            val res = httpGet(
+                url,
+                connectTimeoutMs = 4_500,
+                readTimeoutMs = 6_000,
+                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                cookie = "CONSENT=YES+cb.20210328-17-p0.en+FX+999",
+            )
+            if (!res.optBoolean("ok", false)) return emptyList()
+            return TuiCore.parseYouTubeHtmlSearch(res.optString("body", ""))
+        }
+
+        private fun resolveAndFetchChannelRss(rawInput: String): JSONObject {
+            val cleaned = rawInput.trim()
+            if (cleaned.isEmpty()) return JSONObject().put("ok", false).put("error", "Enter @handle or channel URL")
+            var channelId: String? = Regex("""(UC[0-9A-Za-z_-]{20,24})""").find(cleaned)?.groupValues?.getOrNull(1)
+            if (channelId == null) {
+                val targetUrl = when {
+                    cleaned.startsWith("http://") || cleaned.startsWith("https://") -> cleaned
+                    cleaned.startsWith("@") -> "https://www.youtube.com/$cleaned"
+                    else -> "https://www.youtube.com/@$cleaned"
+                }
+                if (!TuiCore.isAllowedHttpUrl(targetUrl)) {
+                    return JSONObject().put("ok", false).put("error", "Invalid channel URL")
+                }
+                val page = httpGet(
+                    targetUrl,
+                    connectTimeoutMs = 5_000,
+                    readTimeoutMs = 7_000,
+                    userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                )
+                val html = page.optString("body", "")
+                channelId = Regex(""""externalId":"(UC[0-9A-Za-z_-]{20,24})"""").find(html)?.groupValues?.getOrNull(1)
+                    ?: Regex("""channel/(UC[0-9A-Za-z_-]{20,24})""").find(html)?.groupValues?.getOrNull(1)
+            }
+            if (channelId == null) {
+                return JSONObject().put("ok", false).put("error", "Could not resolve YouTube channel ID")
+            }
+            val rssUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$channelId"
+            val rss = httpGet(rssUrl, 4_500, 6_000)
+            if (!rss.optBoolean("ok", false)) {
+                return JSONObject().put("ok", false).put("error", "Could not load channel RSS feed")
+            }
+            val items = TuiCore.parseYouTubeAtomFeed(rss.optString("body", ""))
+            val title = items.firstOrNull()?.channelTitle ?: cleaned
+            return JSONObject().apply {
+                put("ok", true)
+                put("channelId", channelId)
+                put("channelTitle", title)
+                put("videos", TuiCore.searchItemsToJsonArray(items))
+            }
+        }
+
+        private fun httpGet(
+            rawUrl: String,
+            connectTimeoutMs: Int,
+            readTimeoutMs: Int,
+            userAgent: String = "OmniPulseAndroid/1.1",
+            cookie: String? = null,
+        ): JSONObject {
+            val result = JSONObject()
             var conn: HttpURLConnection? = null
             return try {
                 conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10_000
-                    readTimeout = 12_000
+                    connectTimeout = connectTimeoutMs
+                    readTimeout = readTimeoutMs
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "OmniPulseTuiAndroid/1.0")
+                    setRequestProperty("User-Agent", userAgent)
+                    setRequestProperty("Accept", "*/*")
+                    if (cookie != null) setRequestProperty("Cookie", cookie)
                 }
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
@@ -218,12 +535,12 @@ class MainActivity : AppCompatActivity() {
                     put("ok", code in 200..299)
                     put("status", code)
                     put("body", body)
-                }.toString()
+                }
             } catch (e: Exception) {
                 result.apply {
                     put("ok", false)
                     put("error", e.message ?: "Network error")
-                }.toString()
+                }
             } finally {
                 conn?.disconnect()
             }
@@ -241,10 +558,10 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val cleanName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                     .ifEmpty { "omnipulse_media.mp4" }
-                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val dm = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 val req = DownloadManager.Request(Uri.parse(rawUrl)).apply {
                     setTitle(cleanName)
-                    setDescription("OmniPulse TUI Download")
+                    setDescription("OmniPulse Download")
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName)
                 }

@@ -41,4 +41,40 @@ class TuiCoreTest {
         assertTrue(TuiCore.isAllowedHttpUrl("http://192.168.1.50:3010", allowLan = true))
         assertFalse(TuiCore.isAllowedHttpUrl("javascript:alert(1)", allowLan = true))
     }
+
+    @Test
+    fun parseInvidiousAndAtomFeedExtractCleanVideos() {
+        val invidiousJson = """
+            [
+              { "type": "channel", "author": "Skip" },
+              {
+                "type": "video",
+                "videoId": "aqz-KE-bpKQ",
+                "title": "Big Buck Bunny 4K",
+                "author": "Blender Foundation",
+                "description": "Open movie",
+                "liveNow": false,
+                "lengthSeconds": 630,
+                "videoThumbnails": [{ "quality": "high", "url": "/vi/aqz-KE-bpKQ/hqdefault.jpg" }]
+              }
+            ]
+        """.trimIndent()
+        val parsed = TuiCore.parseInvidiousSearchJson(invidiousJson, "https://invidious.example.org")
+        assertEquals(1, parsed.size)
+        assertEquals("aqz-KE-bpKQ", parsed[0].videoId)
+        assertEquals("https://invidious.example.org/vi/aqz-KE-bpKQ/hqdefault.jpg", parsed[0].thumbnailUrl)
+
+        val atomXml = """
+            <feed><author><name>Fireship</name></author>
+            <entry><yt:videoId>xyz12345678</yt:videoId><title>TypeScript &amp; Kotlin</title><published>2026-12-10T00:00:00Z</published></entry>
+            </feed>
+        """.trimIndent()
+        val rssItems = TuiCore.parseYouTubeAtomFeed(atomXml)
+        assertEquals(1, rssItems.size)
+        assertEquals("TypeScript & Kotlin", rssItems[0].title)
+        assertEquals("Fireship", rssItems[0].channelTitle)
+
+        assertEquals("aqz-KE-bpKQ", TuiCore.extractYouTubeVideoId("https://youtu.be/aqz-KE-bpKQ"))
+        assertEquals("xyz12345678", TuiCore.extractYouTubeVideoId("https://www.youtube.com/shorts/xyz12345678"))
+    }
 }

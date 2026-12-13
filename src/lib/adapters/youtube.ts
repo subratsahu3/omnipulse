@@ -28,7 +28,124 @@ export interface InvidiousSearchItem {
 }
 
 let cachedInvidiousInstances: { urls: string[]; fetchedAt: number } | null = null;
-const INVIDIOUS_CACHE_TTL_MS = 10 * 60 * 1000;
+let lastHealthyInvidiousOrigin: string | null = null;
+const cachedOpenSearchResponses = new Map<
+  string,
+  {
+    results: LiveYouTubeSearchResult[];
+    nextPageToken: string | null;
+    instanceUsed: string;
+    engineName: "invidious" | "youtube_direct";
+    expiresAt: number;
+  }
+>();
+const INVIDIOUS_CACHE_TTL_MS = 15 * 60 * 1000;
+const SEARCH_CACHE_TTL_MS = 60 * 1000;
+
+export function extractYtInitialDataVideos(
+  root: unknown,
+  limit = 24,
+): LiveYouTubeSearchResult[] {
+  const results: LiveYouTubeSearchResult[] = [];
+  const seen = new Set<string>();
+  const stack: unknown[] = [root];
+
+  while (stack.length > 0 && results.length < limit) {
+    const node = stack.pop();
+    if (!node || typeof node !== "object") continue;
+
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) {
+        stack.push(node[i]);
+      }
+      continue;
+    }
+
+    const rec = node as Record<string, unknown>;
+    if (rec.videoRenderer && typeof rec.videoRenderer === "object") {
+      const v = rec.videoRenderer as Record<string, unknown>;
+      const videoId = typeof v.videoId === "string" ? v.videoId.trim() : "";
+      if (videoId && !seen.has(videoId)) {
+        seen.add(videoId);
+        const titleObj = v.title as {
+          runs?: Array<{ text?: string }>;
+          simpleText?: string;
+        };
+        const title =
+          titleObj?.runs?.map((r) => r.text || "").join("") ||
+          titleObj?.simpleText ||
+          "";
+        const ownerObj = v.ownerText as {
+          runs?: Array<{ text?: string }>;
+        };
+        const channelTitle =
+          ownerObj?.runs?.[0]?.text?.trim() || "YouTube Creator";
+        const descSnippets = v.detailedMetadataSnippets as Array<{
+          snippetText?: { runs?: Array<{ text?: string }> };
+        }>;
+        const description =
+          descSnippets?.[0]?.snippetText?.runs
+            ?.map((r) => r.text || "")
+            .join("") || "";
+        const badges = JSON.stringify(v.badges || "");
+        const lengthText = JSON.stringify(v.lengthText || "");
+        const isLive =
+          /"style":"BADGE_STYLE_TYPE_LIVE_NOW"/.test(badges) ||
+          (!lengthText && /LIVE/i.test(badges));
+        const thumbs = (
+          v.thumbnail as { thumbnails?: Array<{ url?: string }> }
+        )?.thumbnails;
+        const thumbUrl =
+          thumbs?.[thumbs.length - 1]?.url ||
+          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+        if (title) {
+          results.push({
+            videoId,
+            title: title.trim(),
+            channelTitle,
+            description: description.trim(),
+            thumbnailUrl: thumbUrl.startsWith("//")
+              ? `https:${thumbUrl}`
+              : thumbUrl,
+            publishedAt: new Date().toISOString(),
+            isLive,
+            url: `https://www.youtube.com/watch?v=${videoId}`,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (rec.reelItemRenderer && typeof rec.reelItemRenderer === "object") {
+      const r = rec.reelItemRenderer as Record<string, unknown>;
+      const videoId = typeof r.videoId === "string" ? r.videoId.trim() : "";
+      const headline = (r.headline as { simpleText?: string })?.simpleText || "";
+      if (videoId && headline && !seen.has(videoId)) {
+        seen.add(videoId);
+        results.push({
+          videoId,
+          title: `${headline.trim()} #shorts`,
+          channelTitle: "YouTube Shorts",
+          description: "",
+          thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          publishedAt: new Date().toISOString(),
+          isLive: false,
+          url: `https://www.youtube.com/shorts/${videoId}`,
+        });
+      }
+      continue;
+    }
+
+    for (const value of Object.values(rec)) {
+      if (value && typeof value === "object") {
+        stack.push(value);
+      }
+    }
+  }
+
+  return results;
+}
 
 export function mapInvidiousSearchResults(
   items: InvidiousSearchItem[],
@@ -85,7 +202,7 @@ async function discoverHealthyInvidiousInstances(): Promise<string[]> {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7_000);
+  const timer = setTimeout(() => controller.abort(), 3_000);
   try {
     const res = await fetch(
       "https://api.invidious.io/instances.json?sort_by=health",
@@ -359,11 +476,33 @@ export class YouTubeAdapter extends BasePlatformAdapter {
     query: string;
     format?: "all" | "video" | "short" | "live";
     pageToken?: string;
+    skipCache?: boolean;
   }): Promise<{
     results: LiveYouTubeSearchResult[];
     nextPageToken: string | null;
     instanceUsed: string;
+    engineName: "invidious" | "youtube_direct";
+    latencyMs: number;
   }> {
+    const startMs = Date.now();
+    const fmt = params.format || "all";
+    const parsedPage = Number.parseInt(params.pageToken || "1", 10);
+    const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+    const cacheKey = `${params.query.toLowerCase()}::${fmt}::${page}`;
+
+    if (!params.skipCache) {
+      const cached = cachedOpenSearchResponses.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return {
+          results: cached.results,
+          nextPageToken: cached.nextPageToken,
+          instanceUsed: cached.instanceUsed,
+          engineName: cached.engineName,
+          latencyMs: Date.now() - startMs,
+        };
+      }
+    }
+
     const customInstance = getRuntimeSecret("INVIDIOUS_INSTANCE_URL").trim();
     const candidates: string[] = [];
     if (customInstance) {
@@ -376,73 +515,180 @@ export class YouTubeAdapter extends BasePlatformAdapter {
       candidates.push(normalized);
     }
 
-    try {
-      const discovered = await discoverHealthyInvidiousInstances();
-      for (const url of discovered) {
-        if (!candidates.includes(url)) candidates.push(url);
-      }
-    } catch (err) {
-      if (candidates.length === 0) {
-        throw err instanceof Error
-          ? err
-          : new Error("Failed to discover public open-source search instances.");
-      }
+    if (
+      lastHealthyInvidiousOrigin &&
+      !candidates.includes(lastHealthyInvidiousOrigin)
+    ) {
+      candidates.push(lastHealthyInvidiousOrigin);
     }
 
-    if (candidates.length === 0) {
-      throw new Error(
-        "No public open-source Invidious search instances are currently reachable.",
-      );
-    }
-
-    const parsedPage = Number.parseInt(params.pageToken || "1", 10);
-    const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
-    let lastError = "Open-source search request failed.";
-
-    for (const baseUrl of candidates.slice(0, 5)) {
+    // Start Direct YouTube HTML fallback concurrently on page 1 or if directory is cold
+    const queryInvidiousNode = async (
+      baseUrl: string,
+    ): Promise<{
+      results: LiveYouTubeSearchResult[];
+      nextPageToken: string | null;
+      instanceUsed: string;
+      engineName: "invidious";
+    }> => {
       const searchUrl = new URL(`${baseUrl}/api/v1/search`);
       searchUrl.searchParams.set("q", params.query);
       searchUrl.searchParams.set("type", "video");
       searchUrl.searchParams.set("page", String(page));
-      if (params.format === "live") {
+      if (fmt === "live") {
         searchUrl.searchParams.set("features", "live");
-      } else if (params.format === "short") {
+      } else if (fmt === "short") {
         searchUrl.searchParams.set("duration", "short");
       }
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7_000);
+      const timer = setTimeout(() => controller.abort(), 4_500);
       try {
         const res = await fetch(searchUrl.toString(), {
           signal: controller.signal,
           headers: { Accept: "application/json" },
         });
         if (!res.ok) {
-          lastError = `${baseUrl} returned HTTP ${res.status}`;
-          continue;
+          throw new Error(`${baseUrl} HTTP ${res.status}`);
         }
         const data = (await res.json()) as unknown;
         if (!Array.isArray(data)) {
-          lastError = `${baseUrl} returned non-list search response`;
-          continue;
+          throw new Error(`${baseUrl} non-array JSON`);
         }
         const results = mapInvidiousSearchResults(
           data as InvidiousSearchItem[],
           baseUrl,
         );
+        if (results.length === 0) {
+          throw new Error(`${baseUrl} empty result list`);
+        }
+        lastHealthyInvidiousOrigin = baseUrl;
         return {
           results,
-          nextPageToken: results.length > 0 ? String(page + 1) : null,
+          nextPageToken: String(page + 1),
           instanceUsed: baseUrl,
+          engineName: "invidious",
         };
-      } catch (err) {
-        lastError =
-          err instanceof Error ? err.message : `${baseUrl} network error`;
       } finally {
         clearTimeout(timer);
       }
+    };
+
+    const queryDirectYouTube = async (): Promise<{
+      results: LiveYouTubeSearchResult[];
+      nextPageToken: string | null;
+      instanceUsed: string;
+      engineName: "youtube_direct";
+    }> => {
+      const ytUrl = new URL("https://www.youtube.com/results");
+      ytUrl.searchParams.set("search_query", params.query);
+      if (fmt === "video") ytUrl.searchParams.set("sp", "EgIQAQ%3D%3D");
+      else if (fmt === "live") ytUrl.searchParams.set("sp", "EgJAAQ%3D%3D");
+      else if (fmt === "short") ytUrl.searchParams.set("sp", "EgIYAQ%3D%3D");
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6_000);
+      try {
+        const res = await fetch(ytUrl.toString(), {
+          signal: controller.signal,
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+            Cookie: "CONSENT=YES+cb.20210328-17-p0.en+FX+999",
+          },
+        });
+        if (!res.ok) {
+          throw new Error(`Direct YouTube returned HTTP ${res.status}`);
+        }
+        const html = await res.text();
+        const marker = "var ytInitialData = ";
+        const s = html.indexOf(marker);
+        const e = s >= 0 ? html.indexOf(";</script>", s) : -1;
+        if (s < 0 || e <= s) {
+          throw new Error("Could not parse Direct YouTube results");
+        }
+        const parsed = JSON.parse(html.slice(s + marker.length, e)) as unknown;
+        const results = extractYtInitialDataVideos(parsed, 20);
+        if (results.length === 0) {
+          throw new Error("Direct YouTube returned zero videos");
+        }
+        return {
+          results,
+          nextPageToken: null,
+          instanceUsed: "https://www.youtube.com",
+          engineName: "youtube_direct",
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const saveToCache = (payload: {
+      results: LiveYouTubeSearchResult[];
+      nextPageToken: string | null;
+      instanceUsed: string;
+      engineName: "invidious" | "youtube_direct";
+    }) => {
+      if (cachedOpenSearchResponses.size > 60) {
+        const oldestKey = cachedOpenSearchResponses.keys().next().value;
+        if (oldestKey) cachedOpenSearchResponses.delete(oldestKey);
+      }
+      cachedOpenSearchResponses.set(cacheKey, {
+        ...payload,
+        expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+      });
+      return {
+        ...payload,
+        latencyMs: Date.now() - startMs,
+      };
+    };
+
+    // Fast path: if custom or previously-healthy node exists, try custom immediately then race batch
+    try {
+      const discovered = await discoverHealthyInvidiousInstances();
+      for (const url of discovered) {
+        if (!candidates.includes(url)) candidates.push(url);
+      }
+    } catch {
+      // Directory temporarily offline; fall through directly to Direct YouTube / cached candidates
     }
 
-    throw new Error(lastError);
+    // First race: top 3 Invidious instances simultaneously
+    if (candidates.length > 0) {
+      try {
+        const winner = await Promise.any(
+          candidates.slice(0, 3).map((baseUrl) => queryInvidiousNode(baseUrl)),
+        );
+        return saveToCache(winner);
+      } catch {
+        // Race failed -> automatically fail over to remaining Invidious nodes + Direct YouTube in parallel
+      }
+    }
+
+    const failoverTasks: Array<
+      Promise<{
+        results: LiveYouTubeSearchResult[];
+        nextPageToken: string | null;
+        instanceUsed: string;
+        engineName: "invidious" | "youtube_direct";
+      }>
+    > = [
+      ...candidates.slice(3, 7).map((baseUrl) => queryInvidiousNode(baseUrl)),
+      queryDirectYouTube(),
+    ];
+
+    try {
+      const failoverWinner = await Promise.any(failoverTasks);
+      return saveToCache(failoverWinner);
+    } catch (aggErr) {
+      const msg =
+        aggErr instanceof AggregateError
+          ? aggErr.errors.map((e) => (e instanceof Error ? e.message : String(e))).slice(0, 2).join(" | ")
+          : aggErr instanceof Error
+            ? aggErr.message
+            : "All search engines unreachable";
+      throw new Error(msg || "All global search engines temporarily unavailable.");
+    }
   }
 }

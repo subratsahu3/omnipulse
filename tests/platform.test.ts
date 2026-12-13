@@ -12,7 +12,10 @@ import {
   verifyOAuthState,
 } from "../src/lib/crypto";
 import { resetDbForTests } from "../src/lib/db";
-import { mapInvidiousSearchResults } from "../src/lib/adapters/youtube";
+import {
+  extractYtInitialDataVideos,
+  mapInvidiousSearchResults,
+} from "../src/lib/adapters/youtube";
 import { listAccounts } from "../src/lib/services/accounts-service";
 import {
   getConfigStatus,
@@ -322,4 +325,29 @@ test("Open-source global search flag and Invidious result normalization work", (
   );
   assert.equal(mapped[0].publishedAt, new Date(1700000000 * 1000).toISOString());
   assert.equal(mapped[0].url, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+
+  const direct = extractYtInitialDataVideos({
+    contents: {
+      nested: [
+        {
+          videoRenderer: {
+            videoId: "abc12345678",
+            title: { runs: [{ text: "Direct Failover Video" }] },
+            ownerText: { runs: [{ text: "Failover Channel" }] },
+            thumbnail: { thumbnails: [{ url: "//i.ytimg.com/vi/abc12345678/hqdefault.jpg" }] },
+          },
+        },
+        {
+          reelItemRenderer: {
+            videoId: "xyz98765432",
+            headline: { simpleText: "Quick Short" },
+          },
+        },
+      ],
+    },
+  });
+  assert.equal(direct.length, 2);
+  assert.equal(direct[0].title, "Direct Failover Video");
+  assert.equal(direct[0].thumbnailUrl, "https://i.ytimg.com/vi/abc12345678/hqdefault.jpg");
+  assert.equal(direct[1].url, "https://www.youtube.com/shorts/xyz98765432");
 });

@@ -16,6 +16,8 @@ export async function GET(req: NextRequest) {
       : "all";
   const pageToken = req.nextUrl.searchParams.get("pageToken") || undefined;
 
+  const probe = req.nextUrl.searchParams.get("probe") === "1";
+
   const account = getAccountWithContext("youtube");
   const hasApiKey = Boolean(getRuntimeSecret("YOUTUBE_API_KEY"));
   const hasOfficialApi = Boolean(hasApiKey || account);
@@ -33,8 +35,72 @@ export async function GET(req: NextRequest) {
   const providerLabel = hasOfficialApi
     ? "YouTube API v3"
     : openSourceEnabled
-      ? "Open-Source (Free)"
+      ? "Open-Source Auto-Failover"
       : "Local Channels Only";
+
+  if (probe) {
+    const started = Date.now();
+    if (hasOfficialApi) {
+      try {
+        const { results } = await yt.searchPublicYouTube({
+          query: "music",
+          format: "video",
+          accessToken: account?.context.accessToken,
+        });
+        return NextResponse.json({
+          ok: true,
+          mode: "youtube_api",
+          providerLabel: "YouTube API v3",
+          instanceUsed: "https://youtube.googleapis.com",
+          engineName: "youtube_api",
+          latencyMs: Date.now() - started,
+          count: results.length,
+          failoverUsed: false,
+        });
+      } catch {
+        // Fall through to open-source probe automatically
+      }
+    }
+    if (openSourceEnabled) {
+      try {
+        const probeRes = await yt.searchOpenSourceYouTube({
+          query: "music",
+          format: "video",
+          skipCache: true,
+        });
+        return NextResponse.json({
+          ok: true,
+          mode: "invidious_opensource",
+          providerLabel:
+            probeRes.engineName === "youtube_direct"
+              ? "Direct YouTube Failover"
+              : "Open-Source (Invidious)",
+          instanceUsed: probeRes.instanceUsed,
+          engineName: probeRes.engineName,
+          latencyMs: probeRes.latencyMs,
+          count: probeRes.results.length,
+          failoverUsed: hasOfficialApi,
+        });
+      } catch (err) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : "No live global search engine reachable.",
+            latencyMs: Date.now() - started,
+          },
+          { status: 200 },
+        );
+      }
+    }
+    return NextResponse.json({
+      ok: false,
+      error: "Global search is currently disabled.",
+      latencyMs: 0,
+    });
+  }
 
   if (!q) {
     return NextResponse.json({
@@ -50,7 +116,9 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  let officialFailureHint: string | undefined;
   if (hasOfficialApi) {
+    const started = Date.now();
     try {
       const { results, nextPageToken } = await yt.searchPublicYouTube({
         query: format === "short" ? `${q} #shorts` : q,
@@ -63,6 +131,8 @@ export async function GET(req: NextRequest) {
         nextPageToken,
         mode: "youtube_api",
         providerLabel: "YouTube API v3",
+        engineLatencyMs: Date.now() - started,
+        failoverUsed: false,
         globalConnected: true,
         openSourceEnabled,
         hasOfficialApi: true,
@@ -70,46 +140,60 @@ export async function GET(req: NextRequest) {
         oauthReady,
       });
     } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error ? err.message : "Global YouTube search failed",
-          mode: "youtube_api",
-          providerLabel: "YouTube API v3",
-          globalConnected,
-          openSourceEnabled,
-          hasOfficialApi,
-          hasCustomInstance,
-          oauthReady,
-        },
-        { status: 400 },
-      );
+      const msg =
+        err instanceof Error ? err.message : "Official API unavailable";
+      if (!openSourceEnabled) {
+        return NextResponse.json(
+          {
+            error: msg,
+            mode: "youtube_api",
+            providerLabel: "YouTube API v3",
+            globalConnected,
+            openSourceEnabled,
+            hasOfficialApi,
+            hasCustomInstance,
+            oauthReady,
+          },
+          { status: 400 },
+        );
+      }
+      officialFailureHint = `YouTube API unavailable (${msg}); automatically failed over to Open-Source Search.`;
     }
   }
 
   let openSourceFallbackHint: string | undefined;
   if (openSourceEnabled) {
     try {
-      const { results, nextPageToken, instanceUsed } =
+      const { results, nextPageToken, instanceUsed, engineName, latencyMs } =
         await yt.searchOpenSourceYouTube({
           query: format === "short" ? `${q} #shorts` : q,
           format,
           pageToken,
         });
+      const resolvedLabel =
+        engineName === "youtube_direct"
+          ? "Auto-Failover · Direct YT"
+          : officialFailureHint
+            ? "Auto-Failover · Open-Source"
+            : "Open-Source Auto-Failover";
       return NextResponse.json({
         results,
         nextPageToken,
         mode: "invidious_opensource",
-        providerLabel: "Open-Source (Free)",
+        providerLabel: resolvedLabel,
         instanceUsed,
+        engineName,
+        engineLatencyMs: latencyMs,
+        failoverUsed: Boolean(officialFailureHint || engineName === "youtube_direct"),
+        hint: officialFailureHint,
         globalConnected: true,
         openSourceEnabled: true,
-        hasOfficialApi: false,
+        hasOfficialApi,
         hasCustomInstance,
         oauthReady,
       });
     } catch (err) {
-      openSourceFallbackHint = `Open-source federated search temporarily unavailable (${err instanceof Error ? err.message : "network error"}). Showing local channel matches instead.`;
+      openSourceFallbackHint = `Global engines temporarily unavailable (${err instanceof Error ? err.message : "network error"}). Showing local channel matches instead.`;
     }
   }
 
