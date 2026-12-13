@@ -274,62 +274,65 @@ class MainActivity : AppCompatActivity() {
                 return JSONObject().put("ok", false).put("error", "Enter a search query")
             }
 
-            val candidates = ArrayList<String>()
             val customTrim = customInstance.trim().trimEnd('/')
             if (customTrim.isNotEmpty() && TuiCore.isAllowedHttpUrl(customTrim, allowLan = true)) {
-                candidates.add(customTrim)
-            }
-            lastFastestInstance?.let {
-                if (!candidates.contains(it)) candidates.add(it)
-            }
-
-            val discovered = discoverHealthyInvidious()
-            for (u in discovered) {
-                if (!candidates.contains(u)) candidates.add(u)
-            }
-
-            // Tier 1: Race up to 3 top Invidious nodes in parallel
-            if (candidates.isNotEmpty()) {
-                val firstBatch = candidates.take(3)
-                raceInvidiousNodes(firstBatch, trimmedQ, format, page)?.let { (node, items) ->
-                    lastFastestInstance = node
-                    return JSONObject().apply {
-                        put("ok", true)
-                        put("engine", "invidious")
-                        put("instanceUsed", node)
-                        put("latencyMs", System.currentTimeMillis() - startedMs)
-                        put("results", TuiCore.searchItemsToJsonArray(items))
+                try {
+                    val items = querySingleInvidious(customTrim, trimmedQ, format, page)
+                    if (items.isNotEmpty()) {
+                        lastFastestInstance = customTrim
+                        return JSONObject().apply {
+                            put("ok", true)
+                            put("engine", "invidious")
+                            put("instanceUsed", customTrim)
+                            put("latencyMs", System.currentTimeMillis() - startedMs)
+                            put("results", TuiCore.searchItemsToJsonArray(items))
+                        }
                     }
+                } catch (_: Exception) {
+                    // Fail over automatically to multi-engine parallel race
                 }
             }
 
-            // Tier 2: Failover race remaining Invidious nodes + Direct YouTube HTML concurrently
+            // Race Invidious pool AND Direct YouTube Innertube concurrently without blocking
             val pool = Executors.newFixedThreadPool(4)
             try {
                 val ecs = ExecutorCompletionService<Pair<String, List<SearchVideoItem>>?>(pool)
                 var taskCount = 0
-                for (node in candidates.drop(3).take(3)) {
+
+                lastFastestInstance?.let { fast ->
                     taskCount++
                     ecs.submit(Callable {
                         try {
-                            val items = querySingleInvidious(node, trimmedQ, format, page)
-                            if (items.isNotEmpty()) node to items else null
+                            val items = querySingleInvidious(fast, trimmedQ, format, page)
+                            if (items.isNotEmpty()) fast to items else null
                         } catch (_: Exception) {
                             null
                         }
                     })
                 }
+
                 taskCount++
                 ecs.submit(Callable {
                     try {
-                        val items = queryDirectYouTubeHtml(trimmedQ, format)
+                        val items = queryDirectYouTubeInnertube(trimmedQ, format)
                         if (items.isNotEmpty()) "https://www.youtube.com" to items else null
                     } catch (_: Exception) {
                         null
                     }
                 })
 
-                val deadline = System.currentTimeMillis() + 6_500
+                taskCount++
+                ecs.submit(Callable {
+                    try {
+                        val discovered = discoverHealthyInvidious()
+                        if (discovered.isEmpty()) return@Callable null
+                        raceInvidiousNodes(discovered.take(3), trimmedQ, format, page)
+                    } catch (_: Exception) {
+                        null
+                    }
+                })
+
+                val deadline = System.currentTimeMillis() + 10_000
                 repeat(taskCount) {
                     val rem = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
                     val fut = ecs.poll(rem, TimeUnit.MILLISECONDS) ?: return@repeat
@@ -369,7 +372,7 @@ class MainActivity : AppCompatActivity() {
                 return cachedInstances
             }
             return try {
-                val res = httpGet("https://api.invidious.io/instances.json?sort_by=health", 3_000, 3_500)
+                val res = httpGet("https://api.invidious.io/instances.json?sort_by=health", 6_000, 7_000)
                 if (!res.optBoolean("ok", false)) return cachedInstances
                 val raw = JSONArray(res.optString("body", "[]"))
                 val out = ArrayList<String>()
@@ -414,7 +417,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     })
                 }
-                val deadline = System.currentTimeMillis() + 4_500
+                val deadline = System.currentTimeMillis() + 6_500
                 repeat(nodes.size) {
                     val rem = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
                     val fut = ecs.poll(rem, TimeUnit.MILLISECONDS) ?: return@repeat
@@ -443,30 +446,50 @@ class MainActivity : AppCompatActivity() {
             val sb = StringBuilder("$baseUrl/api/v1/search?q=$encQ&type=video&page=${page.coerceAtLeast(1)}")
             if (format == "live") sb.append("&features=live")
             else if (format == "short") sb.append("&duration=short")
-            val res = httpGet(sb.toString(), connectTimeoutMs = 3_500, readTimeoutMs = 4_200)
+            val res = httpGet(sb.toString(), connectTimeoutMs = 5_000, readTimeoutMs = 6_000)
             if (!res.optBoolean("ok", false)) return emptyList()
             val body = res.optString("body", "")
             return TuiCore.parseInvidiousSearchJson(body, baseUrl)
         }
 
-        private fun queryDirectYouTubeHtml(query: String, format: String): List<SearchVideoItem> {
-            val encQ = URLEncoder.encode(if (format == "short") "$query #shorts" else query, "UTF-8")
-            val sp = when (format) {
-                "video" -> "&sp=EgIQAQ%253D%253D"
-                "live" -> "&sp=EgJAAQ%253D%253D"
-                "short" -> "&sp=EgIYAQ%253D%253D"
-                else -> ""
+        private fun queryDirectYouTubeInnertube(query: String, format: String): List<SearchVideoItem> {
+            val q = if (format == "short") "$query #shorts" else query
+            val client = JSONObject()
+                .put("clientName", "WEB")
+                .put("clientVersion", "2.20240726.00.00")
+                .put("hl", "en")
+                .put("gl", "US")
+            val payload = JSONObject()
+                .put("context", JSONObject().put("client", client))
+                .put("query", q)
+            when (format) {
+                "video" -> payload.put("params", "EgIQAQ%3D%3D")
+                "live" -> payload.put("params", "EgJAAQ%3D%3D")
+                "short" -> payload.put("params", "EgIYAQ%3D%3D")
             }
-            val url = "https://www.youtube.com/results?search_query=$encQ$sp"
-            val res = httpGet(
-                url,
-                connectTimeoutMs = 4_500,
-                readTimeoutMs = 6_000,
-                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                cookie = "CONSENT=YES+cb.20210328-17-p0.en+FX+999",
-            )
-            if (!res.optBoolean("ok", false)) return emptyList()
-            return TuiCore.parseYouTubeHtmlSearch(res.optString("body", ""))
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL("https://www.youtube.com/youtubei/v1/search").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6_000
+                    readTimeout = 8_000
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                    )
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code !in 200..299) return emptyList()
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                TuiCore.parseYouTubeInnertubeJson(body)
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                conn?.disconnect()
+            }
         }
 
         private fun resolveAndFetchChannelRss(rawInput: String): JSONObject {

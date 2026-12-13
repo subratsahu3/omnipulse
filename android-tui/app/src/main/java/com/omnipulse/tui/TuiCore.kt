@@ -183,7 +183,10 @@ object TuiCore {
         if (start < 0) return emptyList()
         val end = htmlText.indexOf(";</script>", start)
         if (end <= start) return emptyList()
-        val jsonStr = htmlText.substring(start + marker.length, end)
+        return parseYouTubeInnertubeJson(htmlText.substring(start + marker.length, end))
+    }
+
+    fun parseYouTubeInnertubeJson(jsonStr: String): List<SearchVideoItem> {
         val root = JSONObject(jsonStr)
         val out = mutableListOf<SearchVideoItem>()
         val seen = HashSet<String>()

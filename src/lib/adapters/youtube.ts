@@ -202,7 +202,7 @@ async function discoverHealthyInvidiousInstances(): Promise<string[]> {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3_000);
+  const timer = setTimeout(() => controller.abort(), 8_000);
   try {
     const res = await fetch(
       "https://api.invidious.io/instances.json?sort_by=health",
@@ -522,7 +522,6 @@ export class YouTubeAdapter extends BasePlatformAdapter {
       candidates.push(lastHealthyInvidiousOrigin);
     }
 
-    // Start Direct YouTube HTML fallback concurrently on page 1 or if directory is cold
     const queryInvidiousNode = async (
       baseUrl: string,
     ): Promise<{
@@ -542,7 +541,7 @@ export class YouTubeAdapter extends BasePlatformAdapter {
       }
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4_500);
+      const timer = setTimeout(() => controller.abort(), 6_500);
       try {
         const res = await fetch(searchUrl.toString(), {
           signal: controller.signal,
@@ -574,41 +573,45 @@ export class YouTubeAdapter extends BasePlatformAdapter {
       }
     };
 
-    const queryDirectYouTube = async (): Promise<{
+    const queryDirectYouTubeInnertube = async (): Promise<{
       results: LiveYouTubeSearchResult[];
       nextPageToken: string | null;
       instanceUsed: string;
       engineName: "youtube_direct";
     }> => {
-      const ytUrl = new URL("https://www.youtube.com/results");
-      ytUrl.searchParams.set("search_query", params.query);
-      if (fmt === "video") ytUrl.searchParams.set("sp", "EgIQAQ%3D%3D");
-      else if (fmt === "live") ytUrl.searchParams.set("sp", "EgJAAQ%3D%3D");
-      else if (fmt === "short") ytUrl.searchParams.set("sp", "EgIYAQ%3D%3D");
-
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6_000);
+      const timer = setTimeout(() => controller.abort(), 10_000);
       try {
-        const res = await fetch(ytUrl.toString(), {
+        const searchQuery = fmt === "short" ? `${params.query} #shorts` : params.query;
+        const body: Record<string, unknown> = {
+          context: {
+            client: {
+              clientName: "WEB",
+              clientVersion: "2.20240726.00.00",
+              hl: "en",
+              gl: "US",
+            },
+          },
+          query: searchQuery,
+        };
+        if (fmt === "video") body.params = "EgIQAQ%3D%3D";
+        else if (fmt === "live") body.params = "EgJAAQ%3D%3D";
+        else if (fmt === "short") body.params = "EgIYAQ%3D%3D";
+
+        const res = await fetch("https://www.youtube.com/youtubei/v1/search", {
+          method: "POST",
           signal: controller.signal,
           headers: {
+            "Content-Type": "application/json",
             "User-Agent":
               "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-            "Accept-Language": "en-US,en;q=0.9",
-            Cookie: "CONSENT=YES+cb.20210328-17-p0.en+FX+999",
           },
+          body: JSON.stringify(body),
         });
         if (!res.ok) {
           throw new Error(`Direct YouTube returned HTTP ${res.status}`);
         }
-        const html = await res.text();
-        const marker = "var ytInitialData = ";
-        const s = html.indexOf(marker);
-        const e = s >= 0 ? html.indexOf(";</script>", s) : -1;
-        if (s < 0 || e <= s) {
-          throw new Error("Could not parse Direct YouTube results");
-        }
-        const parsed = JSON.parse(html.slice(s + marker.length, e)) as unknown;
+        const parsed = (await res.json()) as unknown;
         const results = extractYtInitialDataVideos(parsed, 20);
         if (results.length === 0) {
           throw new Error("Direct YouTube returned zero videos");
@@ -622,6 +625,24 @@ export class YouTubeAdapter extends BasePlatformAdapter {
       } finally {
         clearTimeout(timer);
       }
+    };
+
+    const queryInvidiousPool = async (): Promise<{
+      results: LiveYouTubeSearchResult[];
+      nextPageToken: string | null;
+      instanceUsed: string;
+      engineName: "invidious";
+    }> => {
+      const discovered = await discoverHealthyInvidiousInstances();
+      for (const url of discovered) {
+        if (!candidates.includes(url)) candidates.push(url);
+      }
+      if (candidates.length === 0) {
+        throw new Error("No Invidious instances discovered");
+      }
+      return Promise.any(
+        candidates.slice(0, 4).map((baseUrl) => queryInvidiousNode(baseUrl)),
+      );
     };
 
     const saveToCache = (payload: {
@@ -644,47 +665,39 @@ export class YouTubeAdapter extends BasePlatformAdapter {
       };
     };
 
-    // Fast path: if custom or previously-healthy node exists, try custom immediately then race batch
-    try {
-      const discovered = await discoverHealthyInvidiousInstances();
-      for (const url of discovered) {
-        if (!candidates.includes(url)) candidates.push(url);
-      }
-    } catch {
-      // Directory temporarily offline; fall through directly to Direct YouTube / cached candidates
-    }
-
-    // First race: top 3 Invidious instances simultaneously
-    if (candidates.length > 0) {
+    // If user pinned a custom instance, try it first, then auto-failover cleanly
+    if (customInstance) {
       try {
-        const winner = await Promise.any(
-          candidates.slice(0, 3).map((baseUrl) => queryInvidiousNode(baseUrl)),
-        );
-        return saveToCache(winner);
+        return saveToCache(await queryInvidiousNode(customInstance.replace(/\/$/, "")));
       } catch {
-        // Race failed -> automatically fail over to remaining Invidious nodes + Direct YouTube in parallel
+        // Custom node failed -> fail over cleanly to multi-engine race
       }
     }
 
-    const failoverTasks: Array<
+    // Race cached Invidious / Directory pool + Direct YouTube Innertube concurrently
+    const racers: Array<
       Promise<{
         results: LiveYouTubeSearchResult[];
         nextPageToken: string | null;
         instanceUsed: string;
         engineName: "invidious" | "youtube_direct";
       }>
-    > = [
-      ...candidates.slice(3, 7).map((baseUrl) => queryInvidiousNode(baseUrl)),
-      queryDirectYouTube(),
-    ];
+    > = [queryDirectYouTubeInnertube(), queryInvidiousPool()];
+
+    if (candidates.length > 0) {
+      racers.push(...candidates.slice(0, 2).map((u) => queryInvidiousNode(u)));
+    }
 
     try {
-      const failoverWinner = await Promise.any(failoverTasks);
-      return saveToCache(failoverWinner);
+      const winner = await Promise.any(racers);
+      return saveToCache(winner);
     } catch (aggErr) {
       const msg =
         aggErr instanceof AggregateError
-          ? aggErr.errors.map((e) => (e instanceof Error ? e.message : String(e))).slice(0, 2).join(" | ")
+          ? aggErr.errors
+              .map((e) => (e instanceof Error ? e.message : String(e)))
+              .slice(0, 2)
+              .join(" | ")
           : aggErr instanceof Error
             ? aggErr.message
             : "All search engines unreachable";

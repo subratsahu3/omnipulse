@@ -76,5 +76,12 @@ class TuiCoreTest {
 
         assertEquals("aqz-KE-bpKQ", TuiCore.extractYouTubeVideoId("https://youtu.be/aqz-KE-bpKQ"))
         assertEquals("xyz12345678", TuiCore.extractYouTubeVideoId("https://www.youtube.com/shorts/xyz12345678"))
+
+        val innertube = """
+            {"contents":{"section":{"videoRenderer":{"videoId":"6FB8Xhr3Q9Y","title":{"runs":[{"text":"Fast Innertube Recipe"}]},"ownerText":{"runs":[{"text":"Chef Lab"}]},"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/6FB8Xhr3Q9Y/hqdefault.jpg"}]}}}}}
+        """.trimIndent()
+        val parsedYt = TuiCore.parseYouTubeInnertubeJson(innertube)
+        assertEquals(1, parsedYt.size)
+        assertEquals("Fast Innertube Recipe", parsedYt[0].title)
     }
 }
