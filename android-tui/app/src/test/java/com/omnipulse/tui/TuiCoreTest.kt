@@ -83,5 +83,10 @@ class TuiCoreTest {
         val parsedYt = TuiCore.parseYouTubeInnertubeJson(innertube)
         assertEquals(1, parsedYt.size)
         assertEquals("Fast Innertube Recipe", parsedYt[0].title)
+
+        // Malformed / HTML error responses must never throw uncaught exceptions
+        assertEquals(0, TuiCore.parseInvidiousSearchJson("<html>502 Bad Gateway</html>", "https://example.org").size)
+        assertEquals(0, TuiCore.parseInvidiousSearchJson("{\"error\":\"rate limited\"}", "https://example.org").size)
+        assertEquals(0, TuiCore.parseYouTubeInnertubeJson("not-json").size)
     }
 }

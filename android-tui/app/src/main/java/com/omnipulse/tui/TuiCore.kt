@@ -126,55 +126,61 @@ object TuiCore {
     }
 
     fun parseInvidiousSearchJson(jsonText: String, instanceOrigin: String): List<SearchVideoItem> {
-        val arr = JSONArray(jsonText)
         val out = mutableListOf<SearchVideoItem>()
-        val cleanOrigin = instanceOrigin.trimEnd('/')
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val type = obj.optString("type", "video")
-            if (type.isNotEmpty() && type != "video") continue
-            val videoId = obj.optString("videoId", "").trim()
-            val title = obj.optString("title", "").trim()
-            if (videoId.isEmpty() || title.isEmpty()) continue
-            val author = obj.optString("author", "YouTube Creator").ifEmpty { "YouTube Creator" }
-            val desc = obj.optString("description", "").trim()
-            val liveNow = obj.optBoolean("liveNow", false)
-            val lengthSeconds = obj.optInt("lengthSeconds", 0)
-            val isShort = (!liveNow && lengthSeconds in 1..62) || title.contains("#short", ignoreCase = true)
+        val trimmed = jsonText.trim()
+        if (!trimmed.startsWith("[")) return out
+        return try {
+            val arr = JSONArray(trimmed)
+            val cleanOrigin = instanceOrigin.trimEnd('/')
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val type = obj.optString("type", "video")
+                if (type.isNotEmpty() && type != "video") continue
+                val videoId = obj.optString("videoId", "").trim()
+                val title = obj.optString("title", "").trim()
+                if (videoId.isEmpty() || title.isEmpty()) continue
+                val author = obj.optString("author", "YouTube Creator").ifEmpty { "YouTube Creator" }
+                val desc = obj.optString("description", "").trim()
+                val liveNow = obj.optBoolean("liveNow", false)
+                val lengthSeconds = obj.optInt("lengthSeconds", 0)
+                val isShort = (!liveNow && lengthSeconds in 1..62) || title.contains("#short", ignoreCase = true)
 
-            var thumb = ""
-            val thumbs = obj.optJSONArray("videoThumbnails")
-            if (thumbs != null && thumbs.length() > 0) {
-                for (t in 0 until thumbs.length()) {
-                    val item = thumbs.optJSONObject(t) ?: continue
-                    val q = item.optString("quality", "")
-                    if (q == "high" || q == "medium" || thumb.isEmpty()) {
-                        thumb = item.optString("url", "")
+                var thumb = ""
+                val thumbs = obj.optJSONArray("videoThumbnails")
+                if (thumbs != null && thumbs.length() > 0) {
+                    for (t in 0 until thumbs.length()) {
+                        val item = thumbs.optJSONObject(t) ?: continue
+                        val q = item.optString("quality", "")
+                        if (q == "high" || q == "medium" || thumb.isEmpty()) {
+                            thumb = item.optString("url", "")
+                        }
                     }
                 }
-            }
-            if (thumb.startsWith("/")) {
-                thumb = "$cleanOrigin$thumb"
-            }
-            if (!thumb.startsWith("http://") && !thumb.startsWith("https://")) {
-                thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-            }
+                if (thumb.startsWith("/")) {
+                    thumb = "$cleanOrigin$thumb"
+                }
+                if (!thumb.startsWith("http://") && !thumb.startsWith("https://")) {
+                    thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                }
 
-            out.add(
-                SearchVideoItem(
-                    videoId = videoId,
-                    title = title,
-                    channelTitle = author,
-                    description = desc,
-                    thumbnailUrl = thumb,
-                    isLive = liveNow,
-                    isShort = isShort,
-                    url = "https://www.youtube.com/watch?v=$videoId",
-                    publishedAt = "Live Search",
-                ),
-            )
+                out.add(
+                    SearchVideoItem(
+                        videoId = videoId,
+                        title = title,
+                        channelTitle = author,
+                        description = desc,
+                        thumbnailUrl = thumb,
+                        isLive = liveNow,
+                        isShort = isShort,
+                        url = "https://www.youtube.com/watch?v=$videoId",
+                        publishedAt = "Live Search",
+                    ),
+                )
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
         }
-        return out
     }
 
     fun parseYouTubeHtmlSearch(htmlText: String): List<SearchVideoItem> {
@@ -187,74 +193,80 @@ object TuiCore {
     }
 
     fun parseYouTubeInnertubeJson(jsonStr: String): List<SearchVideoItem> {
-        val root = JSONObject(jsonStr)
+        val trimmed = jsonStr.trim()
+        if (!trimmed.startsWith("{")) return emptyList()
         val out = mutableListOf<SearchVideoItem>()
-        val seen = HashSet<String>()
-        val stack = ArrayDeque<Any>()
-        stack.addLast(root)
+        return try {
+            val root = JSONObject(trimmed)
+            val seen = HashSet<String>()
+            val stack = ArrayDeque<Any>()
+            stack.addLast(root)
 
-        while (stack.isNotEmpty() && out.size < 20) {
-            val curr = stack.removeLast()
-            when (curr) {
-                is JSONArray -> {
-                    for (i in curr.length() - 1 downTo 0) {
-                        val el = curr.opt(i)
-                        if (el is JSONObject || el is JSONArray) stack.addLast(el)
-                    }
-                }
-                is JSONObject -> {
-                    val v = curr.optJSONObject("videoRenderer")
-                    if (v != null) {
-                        val videoId = v.optString("videoId", "").trim()
-                        if (videoId.isNotEmpty() && seen.add(videoId)) {
-                            val titleRuns = v.optJSONObject("title")?.optJSONArray("runs")
-                            val title = buildString {
-                                if (titleRuns != null) {
-                                    for (i in 0 until titleRuns.length()) {
-                                        append(titleRuns.optJSONObject(i)?.optString("text", "") ?: "")
-                                    }
-                                }
-                            }.trim()
-                            val author = v.optJSONObject("ownerText")
-                                ?.optJSONArray("runs")
-                                ?.optJSONObject(0)
-                                ?.optString("text", "YouTube Creator")
-                                ?: "YouTube Creator"
-                            val thumbs = v.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
-                            var thumbUrl = if (thumbs != null && thumbs.length() > 0) {
-                                thumbs.optJSONObject(thumbs.length() - 1)?.optString("url", "") ?: ""
-                            } else ""
-                            if (thumbUrl.startsWith("//")) thumbUrl = "https:$thumbUrl"
-                            if (thumbUrl.isEmpty()) thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-                            val badgesText = v.optJSONArray("badges")?.toString() ?: ""
-                            val isLive = badgesText.contains("BADGE_STYLE_TYPE_LIVE_NOW")
-                            if (title.isNotEmpty()) {
-                                out.add(
-                                    SearchVideoItem(
-                                        videoId = videoId,
-                                        title = title,
-                                        channelTitle = author,
-                                        description = "",
-                                        thumbnailUrl = thumbUrl,
-                                        isLive = isLive,
-                                        isShort = title.contains("#short", ignoreCase = true),
-                                        url = "https://www.youtube.com/watch?v=$videoId",
-                                        publishedAt = "Direct Search",
-                                    ),
-                                )
-                            }
+            while (stack.isNotEmpty() && out.size < 20) {
+                val curr = stack.removeLast()
+                when (curr) {
+                    is JSONArray -> {
+                        for (i in curr.length() - 1 downTo 0) {
+                            val el = curr.opt(i)
+                            if (el is JSONObject || el is JSONArray) stack.addLast(el)
                         }
-                    } else {
-                        val keys = curr.keys()
-                        while (keys.hasNext()) {
-                            val child = curr.opt(keys.next())
-                            if (child is JSONObject || child is JSONArray) stack.addLast(child)
+                    }
+                    is JSONObject -> {
+                        val v = curr.optJSONObject("videoRenderer")
+                        if (v != null) {
+                            val videoId = v.optString("videoId", "").trim()
+                            if (videoId.isNotEmpty() && seen.add(videoId)) {
+                                val titleRuns = v.optJSONObject("title")?.optJSONArray("runs")
+                                val title = buildString {
+                                    if (titleRuns != null) {
+                                        for (i in 0 until titleRuns.length()) {
+                                            append(titleRuns.optJSONObject(i)?.optString("text", "") ?: "")
+                                        }
+                                    }
+                                }.trim()
+                                val author = v.optJSONObject("ownerText")
+                                    ?.optJSONArray("runs")
+                                    ?.optJSONObject(0)
+                                    ?.optString("text", "YouTube Creator")
+                                    ?: "YouTube Creator"
+                                val thumbs = v.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                                var thumbUrl = if (thumbs != null && thumbs.length() > 0) {
+                                    thumbs.optJSONObject(thumbs.length() - 1)?.optString("url", "") ?: ""
+                                } else ""
+                                if (thumbUrl.startsWith("//")) thumbUrl = "https:$thumbUrl"
+                                if (thumbUrl.isEmpty()) thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                                val badgesText = v.optJSONArray("badges")?.toString() ?: ""
+                                val isLive = badgesText.contains("BADGE_STYLE_TYPE_LIVE_NOW")
+                                if (title.isNotEmpty()) {
+                                    out.add(
+                                        SearchVideoItem(
+                                            videoId = videoId,
+                                            title = title,
+                                            channelTitle = author,
+                                            description = "",
+                                            thumbnailUrl = thumbUrl,
+                                            isLive = isLive,
+                                            isShort = title.contains("#short", ignoreCase = true),
+                                            url = "https://www.youtube.com/watch?v=$videoId",
+                                            publishedAt = "Direct Search",
+                                        ),
+                                    )
+                                }
+                            }
+                        } else {
+                            val keys = curr.keys()
+                            while (keys.hasNext()) {
+                                val child = curr.opt(keys.next())
+                                if (child is JSONObject || child is JSONArray) stack.addLast(child)
+                            }
                         }
                     }
                 }
             }
+            out
+        } catch (_: Exception) {
+            emptyList()
         }
-        return out
     }
 
     fun parseYouTubeAtomFeed(xmlText: String): List<SearchVideoItem> {

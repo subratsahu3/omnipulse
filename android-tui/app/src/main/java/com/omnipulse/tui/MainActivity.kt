@@ -3,24 +3,29 @@ package com.omnipulse.tui
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -34,7 +39,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private var webView: WebView? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private lateinit var rootContainer: FrameLayout
@@ -43,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
 
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#09090B"))
@@ -52,7 +58,23 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        webView = WebView(this).apply {
+        val wv = try {
+            WebView(this)
+        } catch (err: Throwable) {
+            val fallback = TextView(this).apply {
+                text = "Android System WebView is unavailable or updating (${err.message ?: "error"}). Please enable/update Android System WebView and reopen OmniPulse."
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setPadding(48, 48, 48, 48)
+            }
+            rootContainer.addView(fallback)
+            setContentView(rootContainer)
+            return
+        }
+
+        webView = wv
+        wv.apply {
             setBackgroundColor(Color.parseColor("#09090B"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -63,24 +85,17 @@ class MainActivity : AppCompatActivity() {
                 domStorageEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 allowFileAccess = true
+                allowContentAccess = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                userAgentString = "$userAgentString OmniPulseAndroid/1.1"
+                setSupportMultipleWindows(false)
+                userAgentString = "$userAgentString OmniPulseAndroid/1.1.1"
             }
 
-            addJavascriptInterface(AndroidAppBridge(this@MainActivity, webView, bgExecutor), "AndroidTui")
+            addJavascriptInterface(AndroidAppBridge(this@MainActivity, wv, bgExecutor), "AndroidTui")
 
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                ): Boolean {
-                    val uri = request?.url ?: return false
-                    val scheme = uri.scheme?.lowercase() ?: return false
-                    return !(scheme == "file" || scheme == "http" || scheme == "https")
-                }
-            }
+            webViewClient = createSafeWebViewClient()
 
             webChromeClient = object : WebChromeClient() {
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -90,7 +105,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     customView = view
                     customViewCallback = callback
-                    webView.visibility = View.GONE
+                    wv.visibility = View.GONE
                     rootContainer.addView(
                         view,
                         FrameLayout.LayoutParams(
@@ -107,13 +122,13 @@ class MainActivity : AppCompatActivity() {
                     customView = null
                     customViewCallback?.onCustomViewHidden()
                     customViewCallback = null
-                    webView.visibility = View.VISIBLE
+                    wv.visibility = View.VISIBLE
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             }
         }
 
-        rootContainer.addView(webView)
+        rootContainer.addView(wv)
         setContentView(rootContainer)
 
         onBackPressedDispatcher.addCallback(
@@ -121,18 +136,18 @@ class MainActivity : AppCompatActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (customView != null) {
-                        webView.webChromeClient?.onHideCustomView()
+                        wv.webChromeClient?.onHideCustomView()
                         return
                     }
-                    webView.evaluateJavascript(
+                    wv.evaluateJavascript(
                         "window.__tuiHandleBack && window.__tuiHandleBack()",
                     ) { handled ->
                         if (handled != "true") {
-                            if (webView.canGoBack()) {
-                                webView.goBack()
+                            if (wv.canGoBack()) {
+                                wv.goBack()
                             } else {
                                 isEnabled = false
-                                onBackPressedDispatcher.onBackPressed()
+                                finish()
                             }
                         }
                     }
@@ -141,15 +156,70 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (savedInstanceState == null) {
-            webView.loadUrl("file:///android_asset/tui/index.html")
+            wv.loadUrl("file:///android_asset/tui/index.html")
         } else {
-            webView.restoreState(savedInstanceState)
+            wv.restoreState(savedInstanceState)
+        }
+    }
+
+    private fun handleWebNavigation(request: WebResourceRequest?): Boolean {
+        val uri = request?.url ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return true
+        if (scheme == "file" || scheme == "about") {
+            return false
+        }
+        if (scheme == "http" || scheme == "https") {
+            if (request.isForMainFrame) {
+                val host = uri.host?.lowercase() ?: ""
+                if (host.contains("youtube.com") || host.contains("youtu.be") || host.contains("instagram.com")) {
+                    return try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun createSafeWebViewClient(): WebViewClient {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return Api26WebViewClient()
+        }
+        return object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): Boolean = handleWebNavigation(request)
+        }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    private inner class Api26WebViewClient : WebViewClient() {
+        override fun shouldOverrideUrlLoading(
+            view: WebView?,
+            request: WebResourceRequest?,
+        ): Boolean = handleWebNavigation(request)
+
+        override fun onRenderProcessGone(
+            view: WebView?,
+            detail: RenderProcessGoneDetail?,
+        ): Boolean {
+            val parent = view?.parent as? ViewGroup
+            parent?.removeView(view)
+            view?.destroy()
+            webView = null
+            recreate()
+            return true
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        webView?.saveState(outState)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -162,7 +232,7 @@ class MainActivity : AppCompatActivity() {
                 else -> null
             }
             if (mapped != null) {
-                webView.evaluateJavascript(
+                webView?.evaluateJavascript(
                     "window.__tuiDpad && window.__tuiDpad('$mapped')",
                     null,
                 )
@@ -174,7 +244,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         bgExecutor.shutdownNow()
-        webView.destroy()
+        webView?.destroy()
+        webView = null
         super.onDestroy()
     }
 
@@ -193,6 +264,19 @@ class MainActivity : AppCompatActivity() {
 
         @Volatile
         private var lastFastestInstance: String? = null
+
+        private fun deliverJsResult(fnName: String, requestId: String, jsonPayload: String) {
+            val quoted = JSONObject.quote(jsonPayload)
+            val reqQuoted = JSONObject.quote(requestId)
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    webView.evaluateJavascript(
+                        "window.$fnName && window.$fnName($reqQuoted, $quoted)",
+                        null,
+                    )
+                }
+            }
+        }
 
         @JavascriptInterface
         fun saveState(key: String, value: String) {
@@ -234,31 +318,31 @@ class MainActivity : AppCompatActivity() {
             customInstance: String,
         ) {
             executor.submit {
-                val started = System.currentTimeMillis()
-                val response = runMultiEngineSearch(query, format, page, customInstance, started)
-                val quoted = JSONObject.quote(response.toString())
-                val reqQuoted = JSONObject.quote(requestId)
-                activity.runOnUiThread {
-                    webView.evaluateJavascript(
-                        "window.__omnipulseSearchDone && window.__omnipulseSearchDone($reqQuoted, $quoted)",
-                        null,
-                    )
+                val payload = try {
+                    val started = System.currentTimeMillis()
+                    runMultiEngineSearch(query, format, page, customInstance, started).toString()
+                } catch (t: Throwable) {
+                    JSONObject()
+                        .put("ok", false)
+                        .put("error", t.message ?: "Search error")
+                        .toString()
                 }
+                deliverJsResult("__omnipulseSearchDone", requestId, payload)
             }
         }
 
         @JavascriptInterface
         fun followYouTubeChannelAsync(requestId: String, channelInput: String) {
             executor.submit {
-                val payload = resolveAndFetchChannelRss(channelInput)
-                val quoted = JSONObject.quote(payload.toString())
-                val reqQuoted = JSONObject.quote(requestId)
-                activity.runOnUiThread {
-                    webView.evaluateJavascript(
-                        "window.__omnipulseChannelDone && window.__omnipulseChannelDone($reqQuoted, $quoted)",
-                        null,
-                    )
+                val payload = try {
+                    resolveAndFetchChannelRss(channelInput).toString()
+                } catch (t: Throwable) {
+                    JSONObject()
+                        .put("ok", false)
+                        .put("error", t.message ?: "Channel RSS error")
+                        .toString()
                 }
+                deliverJsResult("__omnipulseChannelDone", requestId, payload)
             }
         }
 
@@ -293,7 +377,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Race Invidious pool AND Direct YouTube Innertube concurrently without blocking
             val pool = Executors.newFixedThreadPool(4)
             try {
                 val ecs = ExecutorCompletionService<Pair<String, List<SearchVideoItem>>?>(pool)
@@ -537,7 +620,7 @@ class MainActivity : AppCompatActivity() {
             rawUrl: String,
             connectTimeoutMs: Int,
             readTimeoutMs: Int,
-            userAgent: String = "OmniPulseAndroid/1.1",
+            userAgent: String = "OmniPulseAndroid/1.1.1",
             cookie: String? = null,
         ): JSONObject {
             val result = JSONObject()
@@ -586,7 +669,11 @@ class MainActivity : AppCompatActivity() {
                     setTitle(cleanName)
                     setDescription("OmniPulse Download")
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName)
+                    try {
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName)
+                    } catch (_: SecurityException) {
+                        setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, cleanName)
+                    }
                 }
                 val id = dm.enqueue(req)
                 result.apply {
