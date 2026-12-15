@@ -21,6 +21,10 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GlobalSearchConnectModal } from "@/components/GlobalSearchConnectModal";
 import { PlatformIcon } from "@/components/PlatformIcon";
+import {
+  setActiveWatchSession,
+  trackVisitorEvent,
+} from "@/components/VisitorTracker";
 import { formatRelativeTime } from "@/lib/format";
 import type { PublicYouTubeChannel } from "@/lib/services/youtube-public-service";
 import type {
@@ -187,6 +191,18 @@ export default function YouTubeMusicHubPage() {
   const playAsset = useCallback(
     async (asset: MediaAsset) => {
       setActiveId(asset.id);
+      setActiveWatchSession({
+        mediaId: asset.id,
+        mediaTitle: asset.title,
+        platform: asset.platform,
+      });
+      void trackVisitorEvent({
+        eventType: "watch",
+        pagePath: "/youtube",
+        mediaId: asset.id,
+        mediaTitle: asset.title,
+        platform: asset.platform,
+      });
       await fetch("/api/library", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

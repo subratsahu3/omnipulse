@@ -19,6 +19,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GlobalSearchConnectModal } from "@/components/GlobalSearchConnectModal";
 import { PlatformBadge, PlatformIcon } from "@/components/PlatformIcon";
+import {
+  setActiveWatchSession,
+  trackVisitorEvent,
+} from "@/components/VisitorTracker";
 import { formatRelativeTime } from "@/lib/format";
 import type { PublicYouTubeChannel } from "@/lib/services/youtube-public-service";
 import type { LiveYouTubeSearchResult, MediaAsset } from "@/lib/types";
@@ -167,6 +171,18 @@ export default function YouTubeHomePage() {
 
   async function openInPlayer(asset: MediaAsset) {
     setActiveAsset(asset);
+    setActiveWatchSession({
+      mediaId: asset.id,
+      mediaTitle: asset.title,
+      platform: asset.platform,
+    });
+    void trackVisitorEvent({
+      eventType: "watch",
+      pagePath: "/",
+      mediaId: asset.id,
+      mediaTitle: asset.title,
+      platform: asset.platform,
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
     fetch("/api/library", {
       method: "POST",
@@ -251,6 +267,14 @@ export default function YouTubeHomePage() {
         );
         setNextPageToken(data.nextPageToken || null);
         setActiveAsset(null);
+        if (!pageToken) {
+          void trackVisitorEvent({
+            eventType: "search",
+            pagePath: "/",
+            mediaTitle: activeQ,
+            platform: "youtube",
+          });
+        }
         if (!pageToken && incoming.length === 0) {
           setNotice({
             type: "err",
@@ -628,7 +652,10 @@ export default function YouTubeHomePage() {
         <div className="space-y-4">
           <button
             type="button"
-            onClick={() => setActiveAsset(null)}
+            onClick={() => {
+              setActiveAsset(null);
+              setActiveWatchSession(null);
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

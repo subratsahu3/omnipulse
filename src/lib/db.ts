@@ -121,6 +121,32 @@ function initSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_m3u_playlist_group
       ON m3u_channels(playlist_id, group_title);
+
+    CREATE TABLE IF NOT EXISTS visitor_events (
+      id TEXT PRIMARY KEY,
+      visitor_id TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      page_path TEXT NOT NULL DEFAULT '/',
+      media_title TEXT NOT NULL DEFAULT '',
+      media_id TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL DEFAULT '',
+      browser TEXT NOT NULL DEFAULT 'Unknown',
+      os TEXT NOT NULL DEFAULT 'Unknown',
+      device_type TEXT NOT NULL DEFAULT 'Desktop',
+      screen_size TEXT NOT NULL DEFAULT '',
+      timezone TEXT NOT NULL DEFAULT '',
+      language TEXT NOT NULL DEFAULT '',
+      referrer TEXT NOT NULL DEFAULT '',
+      ip_masked TEXT NOT NULL DEFAULT '',
+      source_host TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_visitor_events_created
+      ON visitor_events(created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_visitor_events_visitor
+      ON visitor_events(visitor_id, created_at DESC);
   `);
 }
 

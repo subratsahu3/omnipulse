@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   Clapperboard,
   Download,
   Link2,
@@ -13,6 +14,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { OmniPulseLogo, OmniPulseMark } from "./OmniPulseLogo";
+import { VisitorTracker } from "./VisitorTracker";
 
 interface NavItem {
   href: string;
@@ -68,6 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: Music2,
     },
     { href: "/downloads", label: "Downloads", shortLabel: "Saves", icon: Download },
+    { href: "/analytics", label: "Visitors", shortLabel: "Visitors", icon: Activity },
     { href: "/connect", label: "Accounts", shortLabel: "Connect", icon: Link2 },
   ];
 
@@ -106,6 +109,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100 flex">
+      <VisitorTracker />
       <aside className="hidden lg:block w-60 shrink-0 border-r border-white/10 bg-[#0c0d12]">
         <div className="sticky top-0 h-screen">{SidebarContent}</div>
       </aside>
@@ -188,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Bottom App Tab Bar */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 border-t border-white/10 bg-[#0c0d12]/95 backdrop-blur-md lg:hidden pb-[env(safe-area-inset-bottom)]"
+        className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-white/10 bg-[#0c0d12]/95 backdrop-blur-md lg:hidden pb-[env(safe-area-inset-bottom)]"
       >
         {navItems.map((item) => {
           const active =

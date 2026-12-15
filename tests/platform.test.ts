@@ -18,6 +18,13 @@ import {
 } from "../src/lib/adapters/youtube";
 import { listAccounts } from "../src/lib/services/accounts-service";
 import {
+  clearAnalyticsEvents,
+  getAnalyticsSummary,
+  maskClientIp,
+  parseUserAgentSummary,
+  recordVisitorEvent,
+} from "../src/lib/services/analytics-service";
+import {
   getConfigStatus,
   getRuntimeSecret,
   isOpenSourceSearchEnabled,
@@ -350,4 +357,48 @@ test("Open-source global search flag and Invidious result normalization work", (
   assert.equal(direct[0].title, "Direct Failover Video");
   assert.equal(direct[0].thumbnailUrl, "https://i.ytimg.com/vi/abc12345678/hqdefault.jpg");
   assert.equal(direct[1].url, "https://www.youtube.com/shorts/xyz98765432");
+});
+
+test("Visitor FingerprintJS telemetry, IP masking, and analytics summary work", () => {
+  const ua = parseUserAgentSummary(
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36",
+  );
+  assert.equal(ua.os, "Android");
+  assert.equal(ua.browser, "Chrome");
+  assert.equal(ua.deviceType, "Mobile");
+
+  assert.equal(maskClientIp("203.0.113.45"), "203.0.x.x");
+  assert.equal(maskClientIp("::1"), "localhost");
+
+  clearAnalyticsEvents();
+  recordVisitorEvent({
+    visitorId: "fp_testvisitor01",
+    eventType: "visit",
+    pagePath: "/",
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36",
+    ip: "198.51.100.77",
+    timezone: "Asia/Kolkata",
+    screenSize: "1920x1080",
+    sourceHost: "localhost",
+  });
+  recordVisitorEvent({
+    visitorId: "fp_testvisitor01",
+    eventType: "watch",
+    pagePath: "/",
+    mediaId: "aqz-KE-bpKQ",
+    mediaTitle: "Big Buck Bunny 4K",
+    platform: "youtube",
+    ip: "198.51.100.77",
+    sourceHost: "localhost",
+  });
+
+  const summary = getAnalyticsSummary();
+  assert.equal(summary.totalUniqueVisitors, 1);
+  assert.equal(summary.liveNowCount, 1);
+  assert.equal(summary.watchesCount, 1);
+  assert.equal(summary.visitors[0].visitorId, "fp_testvisitor01");
+  assert.equal(summary.visitors[0].lastMediaTitle, "Big Buck Bunny 4K");
+  assert.equal(summary.visitors[0].ipMasked, "198.51.x.x");
+  clearAnalyticsEvents();
 });

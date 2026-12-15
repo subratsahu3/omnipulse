@@ -224,21 +224,24 @@
 
       <section class="hero">
         <span class="pill">Open-Source Global YouTube Search · Zero API Key Needed</span>
-        <h1>Ad-Free Video Hub &amp; Standalone Android TUI App</h1>
+        <h1>Ad-Free Video Hub &amp; Standalone Android App</h1>
         <p>
           Stream YouTube videos, Shorts, live channels, and Instagram Reels cleanly,
-          search YouTube globally via federated open-source Invidious nodes, download
-          creator MP4/MP3/M4A media, or install the native Android MovieBox-TUI APK.
+          search YouTube globally via federated open-source Invidious &amp; Innertube
+          auto-failover, download creator MP4/MP3/M4A media, or install the website-style Android APK.
         </p>
         <div class="hero-cta">
           <a
+            id="heroApkBtn"
             class="btn btn-primary"
+            data-track-event="apk_download"
             href="https://github.com/subratsahu3/omnipulse/releases/download/v1.1.1/omnipulse-v1.1.1.apk"
           >
             Download Android APK (v1.1.1)
           </a>
           <a
             class="btn btn-secondary"
+            data-track-event="release_click"
             href="https://github.com/subratsahu3/omnipulse/releases/latest"
             target="_blank"
             rel="noreferrer"
@@ -247,6 +250,7 @@
           </a>
           <a
             class="btn btn-secondary"
+            data-track-event="release_click"
             href="https://github.com/subratsahu3/omnipulse"
             target="_blank"
             rel="noreferrer"
@@ -288,6 +292,27 @@
             RSS, native Downloads, and optional MovieBox-TUI mode.
           </p>
         </article>
+        <article class="card">
+          <h3>FingerprintJS Visitor &amp; Watch Alerts</h3>
+          <p>
+            Identifies unique devices with open-source <strong>FingerprintJS</strong>,
+            tracks active video watches &amp; APK downloads, and pushes live alerts to
+            ntfy.sh, Discord, Slack, or your OmniPulse <code>/analytics</code> dashboard.
+          </p>
+        </article>
+      </section>
+
+      <section class="code-box" id="alertsSetupBox" style="display:none; margin-top: 20px;">
+        <h2>Live Visitor Alerts Setup (FingerprintJS)</h2>
+        <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">
+          Your browser FingerprintJS ID: <code id="fpCurrentId" style="color:#fda4af;">loading...</code> ·
+          Connect a free <a href="https://ntfy.sh" target="_blank" rel="noreferrer" style="color:#34d399;">ntfy.sh</a> topic, Discord webhook, or hosted OmniPulse <code>/api/analytics</code> endpoint.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="collectorInput" type="url" placeholder="https://ntfy.sh/your-topic or https://your-host/api/analytics" style="flex:1;min-width:240px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:#09090b;color:var(--text);font-size:13px;" />
+          <button type="button" id="saveCollectorBtn" class="btn btn-primary" style="border:none;cursor:pointer;">Save &amp; Test Beacon</button>
+        </div>
+        <div id="collectorStatus" style="margin-top:8px;font-size:12px;color:var(--emerald);"></div>
       </section>
 
       <section class="code-box">
@@ -302,11 +327,124 @@ npm run start</code></pre>
       <footer>
         <span>OmniPulse · Built by Subrat Sahu</span>
         <span>
+          <a href="#alertsSetupBox" id="toggleAlertsBtn">Visitor Alerts Setup</a>
+          ·
           <a href="https://github.com/subratsahu3/omnipulse/releases/latest">Release v1.1.1</a>
           ·
           <a href="https://github.com/subratsahu3/omnipulse">Source on GitHub</a>
         </span>
       </footer>
     </div>
+
+    <script type="module">
+      // Owner option: set DEFAULT_COLLECTOR_URL to your ntfy.sh topic or hosted OmniPulse /api/analytics URL
+      const DEFAULT_COLLECTOR_URL = "";
+      const STORAGE_COLLECTOR_KEY = "omnipulse_pages_collector";
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("collector")) {
+        try { localStorage.setItem(STORAGE_COLLECTOR_KEY, params.get("collector")); } catch (_) {}
+      }
+      if (params.get("alerts") === "setup") {
+        document.getElementById("alertsSetupBox").style.display = "block";
+      }
+
+      function getCollectorUrl() {
+        try {
+          return localStorage.getItem(STORAGE_COLLECTOR_KEY) || DEFAULT_COLLECTOR_URL;
+        } catch (_) {
+          return DEFAULT_COLLECTOR_URL;
+        }
+      }
+
+      async function getFingerprint() {
+        try {
+          const FingerprintJS = await import("https://openfpcdn.io/fingerprintjs/v4");
+          const fp = await FingerprintJS.load();
+          const result = await fp.get();
+          return "fp_" + result.visitorId;
+        } catch (_) {
+          let fallback = "";
+          try { fallback = localStorage.getItem("omnipulse_pages_vid") || ""; } catch (_) {}
+          if (!fallback) {
+            fallback = "web_" + Math.random().toString(36).slice(2, 12);
+            try { localStorage.setItem("omnipulse_pages_vid", fallback); } catch (_) {}
+          }
+          return fallback;
+        }
+      }
+
+      async function sendBeaconEvent(eventType, mediaTitle) {
+        const visitorId = await getFingerprint();
+        const fpEl = document.getElementById("fpCurrentId");
+        if (fpEl) fpEl.textContent = visitorId;
+
+        const target = getCollectorUrl().trim();
+        if (!target) return;
+
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Unknown";
+        const screenSize = (window.screen?.width || 0) + "x" + (window.screen?.height || 0);
+        const payload = {
+          visitorId,
+          eventType,
+          pagePath: window.location.pathname || "/",
+          mediaTitle: mediaTitle || "",
+          screenSize,
+          timezone: tz,
+          language: navigator.language || "en",
+          referrer: document.referrer || "",
+          sourceHost: window.location.host || "subratsahu3.github.io"
+        };
+
+        try {
+          if (/^https:\/\/([^.]+\.)?ntfy\.sh\//i.test(target)) {
+            await fetch(target, {
+              method: "POST",
+              keepalive: true,
+              headers: { Title: "OmniPulse Visitor (" + eventType + ")" },
+              body: "Visitor: " + visitorId + "\nAction: " + (mediaTitle || eventType) + "\nTZ: " + tz + " | Screen: " + screenSize
+            });
+          } else {
+            await fetch(target, {
+              method: "POST",
+              keepalive: true,
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload)
+            });
+          }
+        } catch (_) {
+          // Non-blocking visitor beacon
+        }
+      }
+
+      document.getElementById("toggleAlertsBtn")?.addEventListener("click", (e) => {
+        e.preventDefault();
+        const box = document.getElementById("alertsSetupBox");
+        box.style.display = box.style.display === "none" ? "block" : "none";
+        document.getElementById("collectorInput").value = getCollectorUrl();
+      });
+
+      document.getElementById("saveCollectorBtn")?.addEventListener("click", async () => {
+        const val = document.getElementById("collectorInput").value.trim();
+        try { localStorage.setItem(STORAGE_COLLECTOR_KEY, val); } catch (_) {}
+        const statusEl = document.getElementById("collectorStatus");
+        if (!val) {
+          statusEl.textContent = "Cleared telemetry endpoint.";
+          return;
+        }
+        statusEl.textContent = "Sending test FingerprintJS beacon...";
+        await sendBeaconEvent("visit", "Test beacon from GitHub Pages");
+        statusEl.textContent = "Saved endpoint and dispatched FingerprintJS beacon!";
+      });
+
+      document.querySelectorAll("[data-track-event]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const evType = el.getAttribute("data-track-event") || "visit";
+          void sendBeaconEvent(evType, el.textContent?.trim() || evType);
+        });
+      });
+
+      void sendBeaconEvent("visit", document.title);
+    </script>
   </body>
 </html>

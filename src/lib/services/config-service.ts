@@ -8,7 +8,8 @@ export type SecretKeyName =
   | "META_APP_ID"
   | "META_APP_SECRET"
   | "OPEN_SOURCE_SEARCH_ENABLED"
-  | "INVIDIOUS_INSTANCE_URL";
+  | "INVIDIOUS_INSTANCE_URL"
+  | "ANALYTICS_WEBHOOK_URL";
 
 const ALLOWED_KEYS: SecretKeyName[] = [
   "YOUTUBE_CLIENT_ID",
@@ -18,6 +19,7 @@ const ALLOWED_KEYS: SecretKeyName[] = [
   "META_APP_SECRET",
   "OPEN_SOURCE_SEARCH_ENABLED",
   "INVIDIOUS_INSTANCE_URL",
+  "ANALYTICS_WEBHOOK_URL",
 ];
 
 export function isAllowedSecretKey(key: string): key is SecretKeyName {
@@ -80,5 +82,6 @@ export function getConfigStatus(): Record<SecretKeyName, boolean> {
     META_APP_SECRET: Boolean(getRuntimeSecret("META_APP_SECRET")),
     OPEN_SOURCE_SEARCH_ENABLED: isOpenSourceSearchEnabled(),
     INVIDIOUS_INSTANCE_URL: Boolean(getRuntimeSecret("INVIDIOUS_INSTANCE_URL")),
+    ANALYTICS_WEBHOOK_URL: Boolean(getRuntimeSecret("ANALYTICS_WEBHOOK_URL")),
   };
 }
