@@ -704,4 +704,95 @@ export class YouTubeAdapter extends BasePlatformAdapter {
       throw new Error(msg || "All global search engines temporarily unavailable.");
     }
   }
+
+  async resolvePlayableStream(videoId: string): Promise<{
+    videoId: string;
+    streamUrl: string | null;
+    hlsUrl: string | null;
+    invidiousEmbedUrl: string | null;
+    instanceUsed: string | null;
+  }> {
+    const cleanId = videoId.trim();
+    if (!/^[A-Za-z0-9_-]{11}$/.test(cleanId)) {
+      throw new Error("Invalid YouTube video ID.");
+    }
+
+    const candidates: string[] = [];
+    const customInstance = getRuntimeSecret("INVIDIOUS_INSTANCE_URL").trim();
+    if (customInstance && isSafePublicHttpUrl(customInstance)) {
+      candidates.push(customInstance.replace(/\/$/, ""));
+    }
+    if (
+      lastHealthyInvidiousOrigin &&
+      !candidates.includes(lastHealthyInvidiousOrigin)
+    ) {
+      candidates.push(lastHealthyInvidiousOrigin);
+    }
+
+    try {
+      const discovered = await discoverHealthyInvidiousInstances();
+      for (const u of discovered) {
+        if (!candidates.includes(u)) candidates.push(u);
+      }
+    } catch {
+      // ignore discovery failures
+    }
+
+    if (candidates.length === 0) {
+      return {
+        videoId: cleanId,
+        streamUrl: null,
+        hlsUrl: null,
+        invidiousEmbedUrl: null,
+        instanceUsed: null,
+      };
+    }
+
+    const queryVideo = async (baseUrl: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6_500);
+      try {
+        const res = await fetch(
+          `${baseUrl}/api/v1/videos/${encodeURIComponent(cleanId)}`,
+          { signal: controller.signal, headers: { Accept: "application/json" } },
+        );
+        if (!res.ok) throw new Error(`${baseUrl} HTTP ${res.status}`);
+        const data = (await res.json()) as {
+          hlsUrl?: string;
+          formatStreams?: Array<{ url?: string; container?: string; qualityLabel?: string }>;
+        };
+        const mp4 =
+          data.formatStreams?.find((f) => f.url && f.container === "mp4")
+            ?.url ||
+          data.formatStreams?.[0]?.url ||
+          null;
+        const hls = data.hlsUrl || null;
+        if (!mp4 && !hls) {
+          throw new Error(`${baseUrl} returned no streams`);
+        }
+        lastHealthyInvidiousOrigin = baseUrl;
+        return {
+          videoId: cleanId,
+          streamUrl: mp4,
+          hlsUrl: hls,
+          invidiousEmbedUrl: `${baseUrl}/embed/${cleanId}?autoplay=1`,
+          instanceUsed: baseUrl,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      return await Promise.any(candidates.slice(0, 4).map(queryVideo));
+    } catch {
+      return {
+        videoId: cleanId,
+        streamUrl: null,
+        hlsUrl: null,
+        invidiousEmbedUrl: `${candidates[0]}/embed/${cleanId}?autoplay=1`,
+        instanceUsed: candidates[0],
+      };
+    }
+  }
 }

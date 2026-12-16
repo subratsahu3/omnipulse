@@ -9,11 +9,13 @@ export function HlsVideoPlayer({
   className = "aspect-video w-full bg-black",
   onProgress,
   initialTime = 0,
+  autoPlay = false,
 }: {
   src: string;
   poster?: string;
   className?: string;
   initialTime?: number;
+  autoPlay?: boolean;
   onProgress?: (currentTime: number, duration: number | null) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -54,6 +56,7 @@ export function HlsVideoPlayer({
       ref={videoRef}
       poster={poster}
       controls
+      autoPlay={autoPlay}
       playsInline
       onTimeUpdate={(e) => {
         if (!onProgress) return;

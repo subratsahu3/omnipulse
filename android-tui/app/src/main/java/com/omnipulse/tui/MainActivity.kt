@@ -14,10 +14,12 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -90,7 +92,11 @@ class MainActivity : AppCompatActivity() {
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 setSupportMultipleWindows(false)
-                userAgentString = "$userAgentString OmniPulseAndroid/1.1.1"
+            }
+
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(wv, true)
             }
 
             addJavascriptInterface(AndroidAppBridge(this@MainActivity, wv, bgExecutor), "AndroidTui")
@@ -156,9 +162,35 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (savedInstanceState == null) {
-            wv.loadUrl("file:///android_asset/tui/index.html")
+            // Use real HTTPS origin so YouTube/Instagram embeds receive valid Referer & never fail with Error 153
+            wv.loadUrl("https://appassets.androidplatform.net/tui/index.html")
         } else {
             wv.restoreState(savedInstanceState)
+        }
+    }
+
+    private fun interceptLocalAssets(request: WebResourceRequest?): WebResourceResponse? {
+        val uri = request?.url ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) ||
+            !uri.host.equals("appassets.androidplatform.net", ignoreCase = true)
+        ) {
+            return null
+        }
+        val cleanPath = (uri.path ?: "").trimStart('/')
+        if (cleanPath.isEmpty() || cleanPath.contains("..")) return null
+        val assetPath = if (cleanPath.startsWith("tui/")) cleanPath else "tui/$cleanPath"
+        val mime = when {
+            assetPath.endsWith(".html") -> "text/html"
+            assetPath.endsWith(".js") -> "application/javascript"
+            assetPath.endsWith(".css") -> "text/css"
+            assetPath.endsWith(".svg") -> "image/svg+xml"
+            else -> "application/octet-stream"
+        }
+        return try {
+            val stream = assets.open(assetPath)
+            WebResourceResponse(mime, "UTF-8", stream)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -169,8 +201,9 @@ class MainActivity : AppCompatActivity() {
             return false
         }
         if (scheme == "http" || scheme == "https") {
+            val host = uri.host?.lowercase() ?: ""
+            if (host == "appassets.androidplatform.net") return false
             if (request.isForMainFrame) {
-                val host = uri.host?.lowercase() ?: ""
                 if (host.contains("youtube.com") || host.contains("youtu.be") || host.contains("instagram.com")) {
                     return try {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -190,6 +223,11 @@ class MainActivity : AppCompatActivity() {
             return Api26WebViewClient()
         }
         return object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? = interceptLocalAssets(request)
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?,
@@ -199,6 +237,11 @@ class MainActivity : AppCompatActivity() {
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private inner class Api26WebViewClient : WebViewClient() {
+        override fun shouldInterceptRequest(
+            view: WebView?,
+            request: WebResourceRequest?,
+        ): WebResourceResponse? = interceptLocalAssets(request)
+
         override fun shouldOverrideUrlLoading(
             view: WebView?,
             request: WebResourceRequest?,
@@ -328,6 +371,86 @@ class MainActivity : AppCompatActivity() {
                         .toString()
                 }
                 deliverJsResult("__omnipulseSearchDone", requestId, payload)
+            }
+        }
+
+        @JavascriptInterface
+        fun resolveYouTubeStreamAsync(requestId: String, videoId: String, customInstance: String) {
+            executor.submit {
+                val payload = try {
+                    resolvePlayableInvidiousStream(videoId, customInstance).toString()
+                } catch (t: Throwable) {
+                    JSONObject().put("ok", false).put("error", t.message ?: "Stream resolve error").toString()
+                }
+                deliverJsResult("__omnipulseStreamDone", requestId, payload)
+            }
+        }
+
+        private fun resolvePlayableInvidiousStream(rawId: String, customInstance: String): JSONObject {
+            val cleanId = rawId.trim()
+            if (!Regex("""^[A-Za-z0-9_-]{11}$""").matches(cleanId)) {
+                return JSONObject().put("ok", false).put("error", "Invalid video ID")
+            }
+            val nodes = ArrayList<String>()
+            val cTrim = customInstance.trim().trimEnd('/')
+            if (cTrim.isNotEmpty() && TuiCore.isAllowedHttpUrl(cTrim, allowLan = true)) nodes.add(cTrim)
+            lastFastestInstance?.let { if (!nodes.contains(it)) nodes.add(it) }
+            for (u in discoverHealthyInvidious()) {
+                if (!nodes.contains(u)) nodes.add(u)
+            }
+            if (nodes.isEmpty()) {
+                return JSONObject().put("ok", false).put("error", "No mirror instances reachable")
+            }
+            val batch = nodes.take(3)
+            val pool = Executors.newFixedThreadPool(batch.size)
+            try {
+                val ecs = ExecutorCompletionService<JSONObject?>(pool)
+                for (baseUrl in batch) {
+                    ecs.submit(Callable {
+                        try {
+                            val res = httpGet("$baseUrl/api/v1/videos/$cleanId", 4_500, 6_000)
+                            if (!res.optBoolean("ok", false)) return@Callable null
+                            val obj = JSONObject(res.optString("body", "{}"))
+                            val hls = obj.optString("hlsUrl", "")
+                            var mp4 = ""
+                            val fmts = obj.optJSONArray("formatStreams")
+                            if (fmts != null) {
+                                for (i in 0 until fmts.length()) {
+                                    val f = fmts.optJSONObject(i) ?: continue
+                                    val u = f.optString("url", "")
+                                    if (u.isNotEmpty() && (f.optString("container") == "mp4" || mp4.isEmpty())) {
+                                        mp4 = u
+                                    }
+                                }
+                            }
+                            JSONObject().apply {
+                                put("ok", true)
+                                put("streamUrl", mp4)
+                                put("hlsUrl", hls)
+                                put("invidiousEmbedUrl", "$baseUrl/embed/$cleanId?autoplay=1")
+                                put("instanceUsed", baseUrl)
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    })
+                }
+                val deadline = System.currentTimeMillis() + 6_500
+                repeat(batch.size) {
+                    val rem = (deadline - System.currentTimeMillis()).coerceAtLeast(100)
+                    val fut = ecs.poll(rem, TimeUnit.MILLISECONDS) ?: return@repeat
+                    val found = try { fut.get() } catch (_: Exception) { null }
+                    if (found != null) return found
+                }
+            } finally {
+                pool.shutdownNow()
+            }
+            return JSONObject().apply {
+                put("ok", true)
+                put("streamUrl", "")
+                put("hlsUrl", "")
+                put("invidiousEmbedUrl", "${batch[0]}/embed/$cleanId?autoplay=1")
+                put("instanceUsed", batch[0])
             }
         }
 

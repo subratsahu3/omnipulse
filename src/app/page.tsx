@@ -18,6 +18,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GlobalSearchConnectModal } from "@/components/GlobalSearchConnectModal";
+import { MediaPlayerStage } from "@/components/MediaPlayerStage";
 import { PlatformBadge, PlatformIcon } from "@/components/PlatformIcon";
 import {
   setActiveWatchSession,
@@ -296,21 +297,27 @@ export default function YouTubeHomePage() {
   }
 
   async function playSearchResult(item: LiveYouTubeSearchResult) {
-    const res = await fetch("/api/media", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: item.url,
-        title: item.title,
-        authorName: item.channelTitle,
-        description: item.description,
-        isLive: item.isLive,
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { asset?: MediaAsset };
-      await loadHome();
-      if (data.asset) await openInPlayer(data.asset);
+    try {
+      const res = await fetch("/api/media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: item.url,
+          title: item.title,
+          authorName: item.channelTitle,
+          description: item.description,
+          isLive: item.isLive,
+        }),
+      });
+      const data = (await res.json()) as { asset?: MediaAsset; error?: string };
+      if (!res.ok || !data.asset) {
+        setNotice({ type: "err", text: data.error || "Could not load video." });
+        return;
+      }
+      await openInPlayer(data.asset);
+      void loadHome();
+    } catch {
+      setNotice({ type: "err", text: "Network error opening video." });
     }
   }
 
@@ -665,46 +672,7 @@ export default function YouTubeHomePage() {
           <div className="grid gap-6 xl:grid-cols-12">
             <div className="xl:col-span-8 space-y-4">
               <div className="overflow-hidden rounded-2xl border border-white/10 bg-black">
-                {activeAsset.sourceKind === "youtube_embed" &&
-                activeAsset.embedId ? (
-                  <div
-                    className={
-                      activeAsset.mediaKind === "short"
-                        ? "mx-auto aspect-[9/16] max-h-[580px] w-full max-w-[330px]"
-                        : "aspect-video w-full"
-                    }
-                  >
-                    <iframe
-                      key={activeAsset.id}
-                      src={`https://www.youtube-nocookie.com/embed/${activeAsset.embedId}?rel=0&modestbranding=1`}
-                      title={activeAsset.title}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className="h-full w-full border-0"
-                    />
-                  </div>
-                ) : activeAsset.sourceKind === "instagram_embed" &&
-                  activeAsset.embedId ? (
-                  <div className="flex justify-center py-4">
-                    <iframe
-                      key={activeAsset.id}
-                      src={`https://www.instagram.com/${
-                        activeAsset.embedType === "reel" ? "reel" : "p"
-                      }/${activeAsset.embedId}/embed/`}
-                      title={activeAsset.title}
-                      allowFullScreen
-                      className="h-[560px] w-full max-w-[420px] rounded-xl border-0 bg-white"
-                    />
-                  </div>
-                ) : (
-                  <video
-                    key={activeAsset.id}
-                    src={`/api/media/${activeAsset.id}/stream`}
-                    controls
-                    playsInline
-                    className="aspect-video w-full"
-                  />
-                )}
+                <MediaPlayerStage key={activeAsset.id} asset={activeAsset} />
               </div>
 
               <div className="space-y-3 rounded-2xl border border-white/10 bg-zinc-900/60 p-4">

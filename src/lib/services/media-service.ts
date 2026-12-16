@@ -155,7 +155,12 @@ export function parseYouTubeUrl(
       const id = url.pathname.slice(1).split("/")[0];
       return id ? { embedId: id, embedType: "video" } : null;
     }
-    if (host === "youtube.com" || host === "m.youtube.com") {
+    if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "music.youtube.com" ||
+      host === "youtube-nocookie.com"
+    ) {
       if (url.pathname.startsWith("/shorts/")) {
         const id = url.pathname.split("/")[2];
         return id ? { embedId: id, embedType: "short" } : null;
@@ -192,6 +197,13 @@ export function parseInstagramUrl(
     }
     if (parts.length >= 2 && (parts[0] === "p" || parts[0] === "tv")) {
       return { embedId: parts[1], embedType: "post" };
+    }
+    // Support /<username>/reel/<id> and /share/reel/<id>
+    if (parts.length >= 3 && (parts[1] === "reel" || parts[1] === "reels")) {
+      return { embedId: parts[2], embedType: "reel" };
+    }
+    if (parts.length >= 3 && parts[1] === "p") {
+      return { embedId: parts[2], embedType: "post" };
     }
     return null;
   } catch {
@@ -381,7 +393,10 @@ export async function registerLiveUrl(input: {
   // 1. Live YouTube Video, Shorts, or Live Stream URL
   const yt = parseYouTubeUrl(rawUrl);
   if (yt) {
-    const oembed = await fetchYouTubeOEmbed(rawUrl);
+    // Only call oEmbed when title wasn't already supplied (e.g. direct URL paste), with fast 2.5s budget
+    const oembed = input.title?.trim()
+      ? null
+      : await fetchYouTubeOEmbed(rawUrl);
     const id = `yt_${yt.embedId}`;
     const isLive = Boolean(input.isLive || yt.embedType === "live");
     const mediaKind: MediaAssetKind =

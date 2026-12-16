@@ -503,6 +503,14 @@
             <span id="playerKindBadge" class="section-sub">Ad-Free Player</span>
           </div>
           <div id="playerStage" class="player-box"></div>
+          <div id="playerEngineBar" class="hidden" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:8px 12px;border-top:1px solid var(--border);background:#0c0d12;font-size:11px;">
+            <span style="color:var(--muted);">Video not playing?</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="action-btn" style="padding:5px 9px;font-size:11px;" onclick="switchPlayerEngine('nocookie')">Privacy Embed</button>
+              <button type="button" class="action-btn" style="padding:5px 9px;font-size:11px;" onclick="switchPlayerEngine('youtube')">YouTube Player</button>
+              <button type="button" class="action-btn" style="padding:5px 9px;font-size:11px;border-color:rgba(99,102,241,0.5);color:#c7d2fe;" onclick="switchPlayerEngine('direct')">Direct Stream</button>
+            </div>
+          </div>
           <div class="theater-meta">
             <div id="playerTitle" class="theater-title"></div>
             <div id="playerAuthor" class="section-sub"></div>
@@ -826,6 +834,13 @@
       try { cb(JSON.parse(jsonStr)); } catch (_) { cb({ ok: false, error: "Invalid RSS payload" }); }
     };
 
+    window.__omnipulseStreamDone = function (reqId, jsonStr) {
+      const cb = state.pendingRequests[reqId];
+      if (!cb) return;
+      delete state.pendingRequests[reqId];
+      try { cb(JSON.parse(jsonStr)); } catch (_) { cb({ ok: false, error: "Invalid stream payload" }); }
+    };
+
     function handleSearchSubmit(e) {
       e.preventDefault();
       const q = document.getElementById("searchInput").value.trim();
@@ -861,11 +876,17 @@
       return m ? m[1] : null;
     }
 
+    function extractInstagramEmbed(url) {
+      const m = url.match(/instagram\.com\/(?:[^\/]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+      return m ? { type: m[1].toLowerCase().startsWith("reel") ? "reel" : "p", id: m[2] } : null;
+    }
+
     function handlePasteWatch(e) {
       e.preventDefault();
       const url = document.getElementById("pasteUrlInput").value.trim();
       if (!url) return;
       const vid = extractVideoId(url);
+      const ig = vid ? null : extractInstagramEmbed(url);
       const item = vid
         ? {
             videoId: vid,
@@ -877,19 +898,83 @@
             isShort: url.includes("/shorts/"),
             url
           }
-        : {
-            videoId: "stream_" + Date.now(),
-            title: "Direct Stream",
-            channelTitle: "Media Stream",
-            description: url,
-            thumbnailUrl: "",
-            isLive: url.includes(".m3u8"),
-            isShort: false,
-            url,
-            directStreamUrl: url
-          };
+        : ig
+          ? {
+              videoId: "ig_" + ig.id,
+              igId: ig.id,
+              igType: ig.type,
+              title: ig.type === "reel" ? "Instagram Reel" : "Instagram Post",
+              channelTitle: "Instagram",
+              description: url,
+              thumbnailUrl: "",
+              isLive: false,
+              isShort: ig.type === "reel",
+              url
+            }
+          : {
+              videoId: "stream_" + Date.now(),
+              title: "Direct Stream",
+              channelTitle: "Media Stream",
+              description: url,
+              thumbnailUrl: "",
+              isLive: url.includes(".m3u8"),
+              isShort: false,
+              url,
+              directStreamUrl: url
+            };
       document.getElementById("pasteUrlInput").value = "";
       playItem(item);
+    }
+
+    function renderStageVideoUrl(streamUrl) {
+      const stage = document.getElementById("playerStage");
+      stage.innerHTML = '<video id="nativeVideo" controls autoplay playsinline></video>';
+      const videoEl = document.getElementById("nativeVideo");
+      if (streamUrl.includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
+        const hls = new window.Hls();
+        hls.loadSource(streamUrl);
+        hls.attachMedia(videoEl);
+        state.hlsInstance = hls;
+      } else {
+        videoEl.src = streamUrl;
+      }
+    }
+
+    function switchPlayerEngine(engineMode) {
+      const item = state.activeVideo;
+      if (!item || item.directStreamUrl || item.igId) return;
+      const stage = document.getElementById("playerStage");
+      if (state.hlsInstance) {
+        try { state.hlsInstance.destroy(); } catch (_) {}
+        state.hlsInstance = null;
+      }
+      if (engineMode === "direct") {
+        stage.innerHTML = '<div style="display:flex;height:100%;align-items:center;justify-content:center;color:#d4d4d8;font-size:12px;">Resolving ad-free stream mirror...</div>';
+        const reqId = "str_" + Date.now();
+        state.pendingRequests[reqId] = (res) => {
+          if (!state.activeVideo || state.activeVideo.videoId !== item.videoId) return;
+          const direct = (res && (res.hlsUrl || res.streamUrl)) || "";
+          if (direct) {
+            renderStageVideoUrl(direct);
+          } else if (res && res.invidiousEmbedUrl) {
+            stage.innerHTML = '<iframe src="' + esc(res.invidiousEmbedUrl) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>';
+          } else {
+            showNotice((res && res.error) || "Direct stream unavailable; switching to YouTube Player.");
+            switchPlayerEngine("youtube");
+          }
+        };
+        if (bridge && typeof bridge.resolveYouTubeStreamAsync === "function") {
+          bridge.resolveYouTubeStreamAsync(reqId, item.videoId, state.customNode || "");
+        } else {
+          delete state.pendingRequests[reqId];
+          switchPlayerEngine("youtube");
+        }
+        return;
+      }
+
+      const host = engineMode === "youtube" ? "https://www.youtube.com/embed/" : "https://www.youtube-nocookie.com/embed/";
+      const embedSrc = host + encodeURIComponent(item.videoId) + "?rel=0&playsinline=1&autoplay=1";
+      stage.innerHTML = '<iframe src="' + embedSrc + '" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>';
     }
 
     function playItem(item) {
@@ -903,6 +988,7 @@
       if (state.activeTab !== "home") switchTab("home");
       const panel = document.getElementById("theaterPanel");
       const stage = document.getElementById("playerStage");
+      const engineBar = document.getElementById("playerEngineBar");
       panel.classList.remove("hidden");
 
       if (state.hlsInstance) {
@@ -911,19 +997,16 @@
       }
 
       if (item.directStreamUrl) {
-        stage.innerHTML = '<video id="nativeVideo" controls autoplay playsinline></video>';
-        const videoEl = document.getElementById("nativeVideo");
-        if (item.directStreamUrl.includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
-          const hls = new window.Hls();
-          hls.loadSource(item.directStreamUrl);
-          hls.attachMedia(videoEl);
-          state.hlsInstance = hls;
-        } else {
-          videoEl.src = item.directStreamUrl;
-        }
+        engineBar.classList.add("hidden");
+        renderStageVideoUrl(item.directStreamUrl);
+      } else if (item.igId) {
+        engineBar.classList.add("hidden");
+        const igSrc = "https://www.instagram.com/" + item.igType + "/" + encodeURIComponent(item.igId) + "/embed/";
+        stage.innerHTML = '<iframe src="' + igSrc + '" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="background:#fff;"></iframe>';
       } else {
-        const embedSrc = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(item.videoId) + "?rel=0&modestbranding=1&autoplay=1";
-        stage.innerHTML = '<iframe src="' + embedSrc + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>';
+        engineBar.classList.remove("hidden");
+        const embedSrc = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(item.videoId) + "?rel=0&playsinline=1&autoplay=1";
+        stage.innerHTML = '<iframe src="' + embedSrc + '" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>';
       }
 
       document.getElementById("playerTitle").textContent = item.title;

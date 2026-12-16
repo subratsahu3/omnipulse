@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GlobalSearchConnectModal } from "@/components/GlobalSearchConnectModal";
+import { MediaPlayerStage } from "@/components/MediaPlayerStage";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import {
   setActiveWatchSession,
@@ -329,21 +330,27 @@ export default function YouTubeMusicHubPage() {
   }
 
   async function playSearchItem(item: LiveYouTubeSearchResult) {
-    const res = await fetch("/api/media", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: item.url,
-        title: item.title,
-        authorName: item.channelTitle,
-        description: item.description,
-        isLive: item.isLive,
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { asset?: MediaAsset };
-      await loadAll();
-      if (data.asset) await playAsset(data.asset);
+    try {
+      const res = await fetch("/api/media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: item.url,
+          title: item.title,
+          authorName: item.channelTitle,
+          description: item.description,
+          isLive: item.isLive,
+        }),
+      });
+      const data = (await res.json()) as { asset?: MediaAsset; error?: string };
+      if (!res.ok || !data.asset) {
+        setNotice(data.error || "Could not load video.");
+        return;
+      }
+      await playAsset(data.asset);
+      void loadAll();
+    } catch {
+      setNotice("Network error loading video.");
     }
   }
 
@@ -617,35 +624,11 @@ export default function YouTubeMusicHubPage() {
                 </div>
               )}
 
-              <div className="bg-black">
-                {activeAsset.embedId ? (
-                  <div
-                    className={
-                      mode === "music"
-                        ? "h-[240px] w-full"
-                        : activeAsset.mediaKind === "short"
-                          ? "mx-auto aspect-[9/16] max-h-[520px] w-full max-w-[310px]"
-                          : "aspect-video w-full"
-                    }
-                  >
-                    <iframe
-                      key={`${activeAsset.id}-${mode}`}
-                      src={`https://www.youtube-nocookie.com/embed/${activeAsset.embedId}?rel=0&modestbranding=1`}
-                      title={activeAsset.title}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className="h-full w-full border-0"
-                    />
-                  </div>
-                ) : (
-                  <video
-                    src={`/api/media/${activeAsset.id}/stream`}
-                    controls
-                    playsInline
-                    className="aspect-video w-full"
-                  />
-                )}
-              </div>
+              <MediaPlayerStage
+                key={activeAsset.id}
+                asset={activeAsset}
+                musicMode={mode === "music"}
+              />
 
               <div className="flex items-start justify-between gap-3 p-4">
                 <div className="min-w-0">

@@ -4,7 +4,7 @@
   <p><strong>Ad-Free Social Video Hub, Free Open-Source Global YouTube Search &amp; Standalone Android MovieBox-TUI App</strong></p>
   <p>
     <a href="https://subratsahu3.github.io/omnipulse/"><strong>Live GitHub Page</strong></a> ·
-    <a href="https://github.com/subratsahu3/omnipulse/releases/latest"><strong>Download Android APK (v1.1.1)</strong></a>
+    <a href="https://github.com/subratsahu3/omnipulse/releases/latest"><strong>Download Android APK (v1.1.2)</strong></a>
   </p>
 </div>
 

@@ -126,10 +126,18 @@ test("URL parsers recognize YouTube videos/shorts/live and Instagram reels/posts
     embedId: "dQw4w9WgXcQ",
     embedType: "video",
   });
+  assert.deepEqual(
+    parseYouTubeUrl("https://music.youtube.com/watch?v=aqz-KE-bpKQ"),
+    { embedId: "aqz-KE-bpKQ", embedType: "video" },
+  );
 
   assert.deepEqual(
     parseInstagramUrl("https://www.instagram.com/reel/CxYz123AbC/"),
     { embedId: "CxYz123AbC", embedType: "reel" },
+  );
+  assert.deepEqual(
+    parseInstagramUrl("https://www.instagram.com/creator/reel/Reel999/"),
+    { embedId: "Reel999", embedType: "reel" },
   );
   assert.deepEqual(
     parseInstagramUrl("https://www.instagram.com/p/PostId456/"),
