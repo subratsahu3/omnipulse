@@ -562,6 +562,9 @@ export async function prepareDownloadFile(params: {
     throw new Error("Media source unavailable.");
   }
 
+  const isHlsSource = sourceInput.toLowerCase().includes(".m3u8");
+  const hasFfmpeg = await isFfmpegAvailable();
+
   if (
     asset.sourceKind === "vault_file" &&
     asset.fileName &&
@@ -578,20 +581,33 @@ export async function prepareDownloadFile(params: {
   if (
     (asset.sourceKind === "direct_url" || asset.sourceKind === "instagram_graph") &&
     asset.remoteUrl &&
+    !isHlsSource &&
     (format === "original" || (format === "mp4" && quality === "best"))
   ) {
     if (!isSafePublicHttpUrl(asset.remoteUrl)) {
       throw new Error("Blocked unsafe remote media URL.");
     }
+    let rawExt = "";
+    try {
+      rawExt = path.extname(new URL(asset.remoteUrl).pathname).toLowerCase();
+    } catch {
+      rawExt = "";
+    }
+    const safeExt =
+      ALLOWED_EXTENSIONS[rawExt] ? rawExt : ".mp4";
     return {
       remoteUrl: asset.remoteUrl,
-      downloadName: `${slug}-best.mp4`,
-      mimeType: asset.mimeType || "video/mp4",
+      downloadName: `${slug}-best${safeExt}`,
+      mimeType: asset.mimeType || ALLOWED_EXTENSIONS[safeExt]?.mime || "video/mp4",
     };
   }
 
-  const hasFfmpeg = await isFfmpegAvailable();
   if (!hasFfmpeg) {
+    if (isHlsSource && asset.remoteUrl) {
+      throw new Error(
+        "Downloading .m3u8 HLS streams as MP4 requires ffmpeg on PATH.",
+      );
+    }
     throw new Error(
       "Server-side audio extraction / quality scaling requires ffmpeg on PATH. Download Original Best Quality instead.",
     );
@@ -609,6 +625,16 @@ export async function prepareDownloadFile(params: {
       args.push("-vn", "-c:a", "libmp3lame", "-b:a", "320k", cachedPath);
     } else if (format === "m4a") {
       args.push("-vn", "-c:a", "aac", "-b:a", "256k", cachedPath);
+    } else if (isHlsSource && (format === "original" || quality === "best")) {
+      args.push(
+        "-c",
+        "copy",
+        "-bsf:a",
+        "aac_adtstoasc",
+        "-movflags",
+        "+faststart",
+        cachedPath,
+      );
     } else {
       const targetHeight = quality === "480p" ? 480 : 720;
       args.push(
@@ -629,7 +655,7 @@ export async function prepareDownloadFile(params: {
         cachedPath,
       );
     }
-    await execFileAsync("ffmpeg", args, { timeout: 60_000 });
+    await execFileAsync("ffmpeg", args, { timeout: 90_000 });
   }
 
   const mimeMap: Record<string, string> = {

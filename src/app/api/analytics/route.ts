@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getAdminSessionFromRequest } from "@/lib/services/admin-auth-service";
 import {
   clearAnalyticsEvents,
   getAnalyticsSummary,
@@ -16,7 +17,7 @@ function corsHeaders(req: NextRequest): Record<string, string> {
       : "https://subratsahu3.github.io";
   return {
     "Access-Control-Allow-Origin": allowedOrigin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
   };
 }
@@ -26,13 +27,28 @@ export async function OPTIONS(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  const headers = { ...corsHeaders(req), "Cache-Control": "no-store" };
+  const admin = getAdminSessionFromRequest(req);
+  if (!admin.authenticated) {
+    return NextResponse.json(
+      { error: "Administrator sign-in required" },
+      { status: 401, headers },
+    );
+  }
   const summary = getAnalyticsSummary();
-  return NextResponse.json(summary, { headers: corsHeaders(req) });
+  return NextResponse.json(summary, { headers });
 }
 
 export async function POST(req: NextRequest) {
   const headers = corsHeaders(req);
   if (req.nextUrl.searchParams.get("test") === "1") {
+    const admin = getAdminSessionFromRequest(req);
+    if (!admin.authenticated) {
+      return NextResponse.json(
+        { ok: false, message: "Administrator sign-in required" },
+        { status: 401, headers },
+      );
+    }
     const res = await sendTestWebhookAlert();
     return NextResponse.json(res, {
       status: res.ok ? 200 : 400,
@@ -97,7 +113,14 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const admin = getAdminSessionFromRequest(req);
+  if (!admin.authenticated) {
+    return NextResponse.json(
+      { error: "Administrator sign-in required" },
+      { status: 401 },
+    );
+  }
   clearAnalyticsEvents();
   return NextResponse.json({ ok: true });
 }

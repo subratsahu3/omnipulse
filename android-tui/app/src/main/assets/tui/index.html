@@ -6,16 +6,16 @@
   <title>OmniPulse — Ad-Free Video, Shorts &amp; Music Hub</title>
   <style>
     :root {
-      --bg: #09090b;
-      --panel: #111218;
-      --panel-2: #18181f;
+      --bg: #08090c;
+      --panel: rgba(24, 26, 34, 0.72);
+      --panel-2: rgba(16, 18, 24, 0.84);
       --border: rgba(255, 255, 255, 0.1);
-      --text: #f4f4f5;
-      --muted: #a1a1aa;
-      --rose: #f43f5e;
-      --fuchsia: #ec4899;
-      --indigo: #6366f1;
-      --emerald: #34d399;
+      --text: #ededf0;
+      --muted: #9ca0ad;
+      --rose: #e5484d;
+      --fuchsia: #f4f4f6;
+      --indigo: #ededf0;
+      --emerald: #4cc38a;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -53,11 +53,9 @@
     .brand svg { width: 34px; height: 34px; flex-shrink: 0; }
     .brand-title {
       font-size: 16px;
-      font-weight: 800;
+      font-weight: 600;
       letter-spacing: -0.02em;
-      background: linear-gradient(90deg, #fff, #fce7f3);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
+      color: #ededf0;
     }
     .brand-sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -87,13 +85,15 @@
     main { padding: 14px; max-width: 1080px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
     .hidden { display: none !important; }
 
-    /* Search Engine Card */
+    /* Search Engine Card - Apple Liquid Glass */
     .search-card {
-      background: linear-gradient(180deg, rgba(24, 24, 31, 0.95), rgba(14, 15, 20, 0.95));
+      background: linear-gradient(180deg, rgba(30, 33, 42, 0.62), rgba(16, 18, 24, 0.8));
+      backdrop-filter: blur(24px) saturate(160%);
+      -webkit-backdrop-filter: blur(24px) saturate(160%);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 12px;
-      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 12px 30px rgba(0,0,0,0.42);
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -515,6 +515,7 @@
             <div id="playerTitle" class="theater-title"></div>
             <div id="playerAuthor" class="section-sub"></div>
             <div class="theater-actions">
+              <button id="playerDownloadBtn" type="button" class="action-btn" style="background:#f4f4f6;color:#0b0c10;font-weight:600;border-color:transparent;" onclick="downloadActiveVideo()">Download</button>
               <button id="favToggleBtn" type="button" class="action-btn" onclick="toggleActiveFavorite()">&#9733; Favorite</button>
               <a id="openOriginalLink" href="#" target="_blank" rel="noreferrer" class="action-btn">Open Original</a>
             </div>
@@ -1025,6 +1026,48 @@
       document.getElementById("playerStage").innerHTML = "";
       document.getElementById("theaterPanel").classList.add("hidden");
       state.activeVideo = null;
+    }
+
+    function downloadActiveVideo() {
+      const item = state.activeVideo;
+      if (!item) return;
+      const direct = item.resolvedDownloadUrl || item.directStreamUrl || "";
+      if (direct && !direct.toLowerCase().includes(".m3u8")) {
+        const cleanTitle = (item.title || "omnipulse-video").replace(/[^a-z0-9_-]+/gi, "-").slice(0, 40) + ".mp4";
+        if (bridge && typeof bridge.downloadMedia === "function") {
+          bridge.downloadMedia(direct, cleanTitle);
+          showNotice("Started Android download: " + cleanTitle);
+        } else {
+          window.open(direct, "_blank");
+        }
+        return;
+      }
+      if (item.videoId && !item.igId) {
+        showNotice("Resolving direct MP4 stream mirror...");
+        const reqId = "dl_" + Date.now();
+        state.pendingRequests[reqId] = (res) => {
+          const mp4 = res && res.streamUrl ? res.streamUrl : "";
+          if (mp4) {
+            item.resolvedDownloadUrl = mp4;
+            const cleanTitle = (item.title || "video").replace(/[^a-z0-9_-]+/gi, "-").slice(0, 40) + ".mp4";
+            if (bridge && typeof bridge.downloadMedia === "function") {
+              bridge.downloadMedia(mp4, cleanTitle);
+              showNotice("Downloading " + cleanTitle + " via Android DownloadManager");
+            } else {
+              window.open(mp4, "_blank");
+            }
+          } else {
+            showNotice("No direct MP4 mirror available; paste a direct MP4/M3U8 link in Downloads tab.");
+            switchTab("downloads");
+          }
+        };
+        if (bridge && typeof bridge.resolveYouTubeStreamAsync === "function") {
+          bridge.resolveYouTubeStreamAsync(reqId, item.videoId, state.customNode || "");
+          return;
+        }
+      }
+      showNotice("Paste a direct MP4 or M3U8 URL in Downloads tab to save locally.");
+      switchTab("downloads");
     }
 
     function updateFavBtn() {

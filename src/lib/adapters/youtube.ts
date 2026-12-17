@@ -191,6 +191,13 @@ export function mapInvidiousSearchResults(
     });
 }
 
+const INVIDIOUS_STATIC_SEEDS = [
+  "https://inv.nadeko.net",
+  "https://yt.chocolatemoo53.com",
+  "https://invidious.nerdvpn.de",
+  "https://iv.datura.network",
+];
+
 async function discoverHealthyInvidiousInstances(): Promise<string[]> {
   const now = Date.now();
   if (
@@ -202,7 +209,7 @@ async function discoverHealthyInvidiousInstances(): Promise<string[]> {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8_000);
+  const timer = setTimeout(() => controller.abort(), 5_000);
   try {
     const res = await fetch(
       "https://api.invidious.io/instances.json?sort_by=health",
@@ -212,7 +219,7 @@ async function discoverHealthyInvidiousInstances(): Promise<string[]> {
       },
     );
     if (!res.ok) {
-      throw new Error(`Invidious directory returned HTTP ${res.status}`);
+      return INVIDIOUS_STATIC_SEEDS;
     }
     const raw = (await res.json()) as Array<
       [string, { type?: string; api?: boolean; uri?: string }]
@@ -229,10 +236,15 @@ async function discoverHealthyInvidiousInstances(): Promise<string[]> {
       }
       if (urls.length >= 8) break;
     }
+    for (const seed of INVIDIOUS_STATIC_SEEDS) {
+      if (!urls.includes(seed)) urls.push(seed);
+    }
     if (urls.length > 0) {
       cachedInvidiousInstances = { urls, fetchedAt: now };
     }
-    return urls;
+    return urls.length > 0 ? urls : INVIDIOUS_STATIC_SEEDS;
+  } catch {
+    return INVIDIOUS_STATIC_SEEDS;
   } finally {
     clearTimeout(timer);
   }

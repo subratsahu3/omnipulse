@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { AdminLoginPanel } from "@/components/AdminLoginPanel";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { formatCompactNumber, formatRelativeTime } from "@/lib/format";
 import { PLATFORMS } from "@/lib/platforms";
@@ -37,6 +38,10 @@ export default function LiveConnectPage() {
   const [channels, setChannels] = useState<PublicYouTubeChannel[]>([]);
   const [config, setConfig] = useState<ConfigStatus | null>(null);
   const [origin, setOrigin] = useState("http://localhost:3000");
+  const [adminAuth, setAdminAuth] = useState<{
+    authenticated: boolean;
+    username: string | null;
+  }>({ authenticated: false, username: null });
 
   const [channelInput, setChannelInput] = useState("");
   const [ytApiKey, setYtApiKey] = useState("");
@@ -85,12 +90,21 @@ export default function LiveConnectPage() {
       fetch("/api/config", { cache: "no-store" }).then((r) =>
         r.ok ? r.json() : null,
       ),
-    ]).then(([accData, chData, cfgData]) => {
+      fetch("/api/admin/session", { cache: "no-store" }).then((r) =>
+        r.ok ? r.json() : null,
+      ),
+    ]).then(([accData, chData, cfgData, admData]) => {
       if (!active) return;
       setOrigin(window.location.origin);
       if (accData?.accounts) setAccounts(accData.accounts);
       if (chData?.channels) setChannels(chData.channels);
       if (cfgData?.status) setConfig(cfgData.status);
+      if (admData) {
+        setAdminAuth({
+          authenticated: Boolean(admData.authenticated),
+          username: admData.username || null,
+        });
+      }
 
       const params = new URLSearchParams(window.location.search);
       const connected = params.get("connected");
@@ -260,22 +274,41 @@ export default function LiveConnectPage() {
   const igAcc = accounts.find((a) => a.platform === "instagram");
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-white">
-            Live YouTube & Instagram Connections
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Connect public YouTube channels instantly with zero API keys, or
-            save your YouTube / Meta OAuth keys directly below.
-          </p>
+    <div className="space-y-8">
+      {/* Separate Administrator Access Section */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-medium tracking-tight text-[#ededf0]">
+              Accounts &amp; Administrator
+            </h1>
+            <p className="mt-1 text-xs text-[#9ca0ad]">
+              Sign in as Administrator for private Visitor monitoring, or connect
+              your YouTube and Instagram channels below
+            </p>
+          </div>
+          <span className="liquid-glass-pill inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs text-[#ededf0]">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#4cc38a]" />
+            Encrypted vault
+          </span>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-300">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          AES-256-GCM Encrypted Vault
-        </span>
-      </div>
+
+        <AdminLoginPanel
+          authenticated={adminAuth.authenticated}
+          adminUsername={adminAuth.username}
+          onSuccess={(u) =>
+            setAdminAuth({ authenticated: true, username: u })
+          }
+          onSignedOut={() =>
+            setAdminAuth({ authenticated: false, username: null })
+          }
+        />
+      </section>
+
+      <section className="space-y-4 border-t border-white/[0.07] pt-6">
+        <h2 className="text-base font-medium text-[#ededf0]">
+          Social channel connections
+        </h2>
 
       {banner && (
         <div
@@ -719,6 +752,7 @@ export default function LiveConnectPage() {
           </div>
         </div>
       </div>
+      </section>
     </div>
   );
 }

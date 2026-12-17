@@ -4,19 +4,20 @@ import {
   CheckCircle2,
   Download,
   Film,
-  Link as LinkIcon,
+  Link2,
   Music2,
   ShieldCheck,
   Trash2,
   Upload,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { PlatformBadge } from "@/components/PlatformIcon";
 import { formatRelativeTime } from "@/lib/format";
 import type { MediaAsset, MediaLicenseType, PlatformId } from "@/lib/types";
 
 function formatBytes(bytes: number): string {
-  if (!bytes) return "Direct Stream";
+  if (!bytes) return "Direct stream";
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.round(bytes / 1024)} KB`;
 }
@@ -85,14 +86,14 @@ export default function DownloadsPage() {
       const res = await fetch("/api/media", { method: "POST", body: fd });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setNotice({ type: "err", text: data.error || "Upload failed." });
+        setNotice({ type: "err", text: data.error || "Upload failed" });
         return;
       }
       setFile(null);
       setTitle("");
       setNotice({
         type: "ok",
-        text: "Uploaded! Best Video, 720p, MP3 & M4A downloads ready.",
+        text: "Uploaded cleanly — Best Video, 720p, MP3 and M4A exports are ready",
       });
       await loadDownloadable();
     } finally {
@@ -118,7 +119,7 @@ export default function DownloadsPage() {
       });
       const data = (await res.json()) as { asset?: MediaAsset; error?: string };
       if (!res.ok) {
-        setNotice({ type: "err", text: data.error || "Failed to add URL." });
+        setNotice({ type: "err", text: data.error || "Failed to add URL" });
         return;
       }
       setDirectUrl("");
@@ -126,10 +127,10 @@ export default function DownloadsPage() {
       if (data.asset && !data.asset.downloadAllowed) {
         setNotice({
           type: "err",
-          text: "Added to Live Watch as an official embed. Third-party YouTube/Instagram URLs cannot be downloaded directly.",
+          text: "Added to Watch feed as an embed. Third-party embeds cannot be downloaded directly.",
         });
       } else {
-        setNotice({ type: "ok", text: "Added direct media to Downloads." });
+        setNotice({ type: "ok", text: "Added direct stream to Downloads" });
       }
       await loadDownloadable();
     } finally {
@@ -146,36 +147,36 @@ export default function DownloadsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-white">
-            Video & Audio Downloads
+          <h1 className="text-2xl font-medium tracking-tight text-[#ededf0]">
+            Video &amp; audio downloads
           </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Download your connected Instagram Graph Reels, uploaded Creator
-            Vault masters, and permitted direct streams at best quality or
-            extract MP3 / M4A audio.
+          <p className="mt-1 text-sm text-[#9ca0ad]">
+            Save synced Instagram Reels, Vault uploads, and open direct MP4 or
+            M3U8 streams in full quality, MP3, or M4A
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-300">
-          <ShieldCheck className="h-3.5 w-3.5" />
+        <span className="liquid-glass-pill inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs text-[#ededf0]">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#4cc38a]" />
           {ffmpegAvailable
-            ? "ffmpeg Active (Best / 720p / MP3 320k / M4A)"
-            : "Original Quality Direct Downloads"}
+            ? "ffmpeg ready · Best / 720p / MP3 / M4A"
+            : "Original quality direct saves"}
         </span>
       </div>
 
       {notice && (
-        <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs ${
-            notice.type === "ok"
-              ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-200"
-              : "border-amber-500/30 bg-amber-500/15 text-amber-200"
-          }`}
-        >
-          <span>{notice.text}</span>
+        <div className="liquid-glass flex items-center justify-between rounded-xl px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                notice.type === "ok" ? "bg-[#4cc38a]" : "bg-[#e5484d]"
+              }`}
+            />
+            <span className="text-[#ededf0]">{notice.text}</span>
+          </div>
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="text-zinc-400 hover:text-white"
+            className="text-[#9ca0ad] hover:text-white"
           >
             Dismiss
           </button>
@@ -186,18 +187,18 @@ export default function DownloadsPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <form
           onSubmit={handleUpload}
-          className="space-y-3 rounded-2xl border border-white/10 bg-zinc-900/60 p-5"
+          className="liquid-glass space-y-3 rounded-2xl p-5"
         >
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Upload className="h-4 w-4 text-indigo-400" />
-            Upload Video or Audio to Convert & Download
+          <div className="flex items-center gap-2 text-sm font-medium text-[#ededf0]">
+            <Upload className="h-4 w-4 text-[#9ca0ad]" />
+            Upload video or audio to Vault
           </div>
           <input
             type="file"
             accept=".mp4,.webm,.mov,.mp3,.m4a,.wav"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
             required
-            className="w-full rounded-xl border border-white/10 bg-zinc-950 p-2.5 text-xs text-zinc-300"
+            className="w-full rounded-xl border border-white/10 bg-black/45 p-2.5 text-xs text-[#9ca0ad]"
           />
           <div className="grid grid-cols-2 gap-2.5">
             <input
@@ -205,41 +206,42 @@ export default function DownloadsPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Title (optional)"
-              className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-[#ededf0] placeholder:text-[#767b89] focus:outline-none focus:border-white/25"
             />
             <select
               value={platform}
               onChange={(e) => setPlatform(e.target.value as PlatformId)}
-              className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs text-zinc-200"
+              className="rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-[#ededf0] focus:outline-none"
             >
               <option value="youtube">YouTube</option>
               <option value="instagram">Instagram</option>
             </select>
           </div>
-          <button
+          <motion.button
             type="submit"
+            whileTap={{ scale: 0.985 }}
             disabled={busy || !file}
-            className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
+            className="h-9 w-full rounded-xl bg-[#f4f4f6] text-xs font-medium text-[#0b0c10] hover:bg-white disabled:opacity-40 transition-colors"
           >
-            {busy ? "Processing..." : "Upload & Prepare Downloads"}
-          </button>
+            {busy ? "Processing" : "Upload & prepare downloads"}
+          </motion.button>
         </form>
 
         <form
           onSubmit={handleDirectAdd}
-          className="space-y-3 rounded-2xl border border-white/10 bg-zinc-900/60 p-5"
+          className="liquid-glass space-y-3 rounded-2xl p-5"
         >
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <LinkIcon className="h-4 w-4 text-emerald-400" />
-            Add Creator-Owned / Open-Licensed Direct Media URL
+          <div className="flex items-center gap-2 text-sm font-medium text-[#ededf0]">
+            <Link2 className="h-4 w-4 text-[#9ca0ad]" />
+            Add direct MP4, M3U8, or audio URL
           </div>
           <input
             type="url"
             value={directUrl}
             onChange={(e) => setDirectUrl(e.target.value)}
-            placeholder="https://your-cdn.example.com/reel.mp4"
+            placeholder="https://cdn.example.com/video.mp4 or master.m3u8"
             required
-            className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-2.5 text-xs text-white"
+            className="w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2.5 text-xs text-[#ededf0] placeholder:text-[#767b89] focus:outline-none focus:border-white/25"
           />
           <div className="grid grid-cols-2 gap-2.5">
             <input
@@ -247,66 +249,69 @@ export default function DownloadsPage() {
               value={directTitle}
               onChange={(e) => setDirectTitle(e.target.value)}
               placeholder="Media title"
-              className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-[#ededf0] placeholder:text-[#767b89] focus:outline-none focus:border-white/25"
             />
             <select
               value={directLicense}
               onChange={(e) =>
                 setDirectLicense(e.target.value as MediaLicenseType)
               }
-              className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs text-zinc-200"
+              className="rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-[#ededf0] focus:outline-none"
             >
-              <option value="creator-owned">Creator-Owned</option>
+              <option value="creator-owned">Creator-owned</option>
               <option value="creative-commons">Creative Commons</option>
             </select>
           </div>
-          <button
+          <motion.button
             type="submit"
+            whileTap={{ scale: 0.985 }}
             disabled={busy || !directUrl.trim()}
-            className="w-full rounded-xl border border-emerald-500/40 bg-emerald-500/20 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
+            className="liquid-glass-pill h-9 w-full rounded-xl text-xs font-medium text-[#ededf0] disabled:opacity-40"
           >
-            {busy ? "Adding..." : "Add to Download Queue"}
-          </button>
+            {busy ? "Adding" : "Add to download queue"}
+          </motion.button>
         </form>
       </div>
 
       {/* Downloadable Assets List */}
-      <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-5">
-        <h2 className="mb-4 text-sm font-semibold text-white">
-          Available Downloads ({assets.length})
+      <div className="liquid-glass rounded-2xl p-5">
+        <h2 className="mb-4 text-sm font-medium text-[#ededf0]">
+          Available downloads{" "}
+          <span className="font-mono text-xs tabular-nums text-[#767b89]">
+            {assets.length}
+          </span>
         </h2>
 
         {assets.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/10 p-10 text-center text-xs text-zinc-400">
-            No downloadable media yet. Connect your live Instagram account on{" "}
-            <strong className="text-zinc-200">/connect</strong> to sync your
-            own Reels MP4s, or upload a video/audio file above to export Best
-            Video, 720p, MP3, and M4A.
+          <div className="rounded-xl border border-dashed border-white/10 p-10 text-center text-xs text-[#9ca0ad]">
+            No downloadable media yet. Connect your Instagram account in{" "}
+            <strong className="text-[#ededf0]">Accounts</strong> or add a direct
+            MP4 / M3U8 link or upload above.
           </div>
         ) : (
           <div className="space-y-3">
             {assets.map((item) => (
               <div
                 key={item.id}
-                className="flex flex-col gap-3 rounded-xl border border-white/10 bg-zinc-950/75 p-4 lg:flex-row lg:items-center lg:justify-between"
+                className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-black/40 p-4 lg:flex-row lg:items-center lg:justify-between"
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <PlatformBadge platform={item.platform} />
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                      <CheckCircle2 className="h-3 w-3" />
+                    <span className="liquid-glass-pill inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#9ca0ad]">
+                      <CheckCircle2 className="h-3 w-3 text-[#4cc38a]" />
                       {item.sourceKind === "instagram_graph"
-                        ? "Live Instagram Account"
+                        ? "Instagram account"
                         : item.licenseType}
                     </span>
-                    <span className="font-mono text-[11px] text-zinc-400">
+                    <span className="font-mono text-xs tabular-nums text-[#9ca0ad]">
                       {formatBytes(item.fileSize)}
                     </span>
-                    <span className="text-[11px] text-zinc-500">
+                    <span className="text-xs tabular-nums text-[#767b89]">
                       {formatRelativeTime(item.createdAt)}
                     </span>
                   </div>
-                  <div className="truncate text-sm font-semibold text-white">
+                  <div className="truncate text-sm font-medium text-[#ededf0]">
                     {item.title}
                   </div>
                 </div>
@@ -314,23 +319,26 @@ export default function DownloadsPage() {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <a
                     href={`/api/media/${item.id}/download?format=original&quality=best`}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                    download
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#f4f4f6] px-3 text-xs font-medium text-[#0b0c10] hover:bg-white transition-colors"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Best Video
+                    Best video
                   </a>
                   {ffmpegAvailable && item.mediaKind !== "audio" && (
                     <>
                       <a
                         href={`/api/media/${item.id}/download?format=mp4&quality=720p`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-zinc-900 px-2.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                        download
+                        className="liquid-glass-pill inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#ededf0]"
                       >
-                        <Film className="h-3.5 w-3.5 text-indigo-400" />
+                        <Film className="h-3.5 w-3.5 text-[#9ca0ad]" />
                         720p
                       </a>
                       <a
                         href={`/api/media/${item.id}/download?format=mp4&quality=480p`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-zinc-900 px-2.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                        download
+                        className="liquid-glass-pill inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#ededf0]"
                       >
                         480p
                       </a>
@@ -340,14 +348,16 @@ export default function DownloadsPage() {
                     <>
                       <a
                         href={`/api/media/${item.id}/download?format=mp3`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25"
+                        download
+                        className="liquid-glass-pill inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#ededf0]"
                       >
-                        <Music2 className="h-3.5 w-3.5" />
+                        <Music2 className="h-3.5 w-3.5 text-[#9ca0ad]" />
                         MP3 320k
                       </a>
                       <a
                         href={`/api/media/${item.id}/download?format=m4a`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-zinc-900 px-2.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                        download
+                        className="liquid-glass-pill inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#ededf0]"
                       >
                         M4A
                       </a>
@@ -356,7 +366,7 @@ export default function DownloadsPage() {
                   <button
                     type="button"
                     onClick={() => handleDelete(item.id)}
-                    className="rounded-lg border border-white/10 p-2 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"
+                    className="rounded-lg p-2 text-[#767b89] hover:bg-white/10 hover:text-[#e5484d] transition-colors"
                     title="Delete"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

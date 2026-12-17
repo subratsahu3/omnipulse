@@ -98,3 +98,86 @@ export function generatePkcePair(): {
     .digest("base64url");
   return { codeVerifier, codeChallenge };
 }
+
+export function hashPasswordScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+export function verifyPasswordScrypt(
+  password: string,
+  storedHash: string,
+): boolean {
+  const parts = storedHash.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, hexHash] = parts;
+  if (!salt || !hexHash) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(hexHash, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export interface SignedAdminSession {
+  sub: string;
+  username: string;
+  role: "admin";
+  ver: number;
+  iat: number;
+  exp: number;
+}
+
+export function signAdminSessionToken(session: SignedAdminSession): string {
+  const payload = Buffer.from(JSON.stringify(session), "utf8").toString(
+    "base64url",
+  );
+  const sig = crypto
+    .createHmac("sha256", getSecretKey())
+    .update(`admin:${payload}`)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function verifyAdminSessionToken(
+  token: string | undefined | null,
+): SignedAdminSession | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expected = crypto
+    .createHmac("sha256", getSecretKey())
+    .update(`admin:${payload}`)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (
+    sigBuf.length !== expBuf.length ||
+    !crypto.timingSafeEqual(sigBuf, expBuf)
+  ) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    ) as SignedAdminSession;
+    if (
+      !parsed.sub ||
+      !parsed.username ||
+      parsed.role !== "admin" ||
+      typeof parsed.ver !== "number" ||
+      typeof parsed.exp !== "number"
+    ) {
+      return null;
+    }
+    if (Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}

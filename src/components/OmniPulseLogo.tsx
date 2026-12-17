@@ -1,7 +1,7 @@
 import React from "react";
 
 export function OmniPulseMark({
-  className = "h-9 w-9",
+  className = "h-8 w-8",
 }: {
   className?: string;
 }) {
@@ -13,56 +13,28 @@ export function OmniPulseMark({
       className={className}
       aria-hidden="true"
     >
-      <defs>
-        <linearGradient
-          id="omnipulse-ring"
-          x1="6"
-          y1="6"
-          x2="58"
-          y2="58"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#f43f5e" />
-          <stop offset="52%" stopColor="#ec4899" />
-          <stop offset="100%" stopColor="#6366f1" />
-        </linearGradient>
-        <linearGradient
-          id="omnipulse-play"
-          x1="22"
-          y1="20"
-          x2="46"
-          y2="44"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="100%" stopColor="#fce7f3" />
-        </linearGradient>
-      </defs>
-      <rect x="2" y="2" width="60" height="60" rx="16" fill="#0d0e14" />
+      <rect x="2" y="2" width="60" height="60" rx="16" fill="#14161e" />
       <rect
-        x="3.5"
-        y="3.5"
-        width="57"
-        height="57"
-        rx="14.5"
-        stroke="url(#omnipulse-ring)"
-        strokeWidth="3"
+        x="3"
+        y="3"
+        width="58"
+        height="58"
+        rx="15"
+        stroke="rgba(255,255,255,0.16)"
+        strokeWidth="2"
       />
-      {/* Stream pulse arc */}
       <path
-        d="M12 32H17L20.5 22L25 42L28.5 32H30"
-        stroke="#fb7185"
-        strokeWidth="3"
+        d="M12 32H17.5L21.5 22.5L25.5 41.5L29 32H30.5"
+        stroke="#9ca0ad"
+        strokeWidth="2.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {/* Crisp Play symbol */}
       <path
-        d="M34 21.5C34 20.1 35.55 19.25 36.75 20L50.5 28.5C51.6 29.2 51.6 30.8 50.5 31.5L36.75 40C35.55 40.75 34 39.9 34 38.5V21.5Z"
-        fill="url(#omnipulse-play)"
+        d="M34.5 22C34.5 20.6 36 19.8 37.2 20.5L50 28.5C51.1 29.2 51.1 30.8 50 31.5L37.2 39.5C36 40.2 34.5 39.4 34.5 38V22Z"
+        fill="#ededf0"
       />
-      {/* Live beacon dot */}
-      <circle cx="49.5" cy="14.5" r="3.2" fill="#34d399" />
+      <circle cx="49" cy="15" r="2.75" fill="#e5484d" />
     </svg>
   );
 }
@@ -76,14 +48,12 @@ export function OmniPulseLogo({
     <div className="flex items-center gap-2.5">
       <OmniPulseMark className={compact ? "h-8 w-8 shrink-0" : "h-9 w-9 shrink-0"} />
       <div className="min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className="bg-gradient-to-r from-white via-zinc-100 to-rose-200 bg-clip-text text-base font-bold tracking-tight text-transparent">
-            OmniPulse
-          </span>
+        <div className="text-base font-medium leading-none tracking-tight text-[#ededf0]">
+          OmniPulse
         </div>
         {!compact && (
-          <div className="truncate text-[10px] font-medium tracking-wide text-zinc-400">
-            Ad-Free Video · Shorts · Reels
+          <div className="mt-1 truncate text-xs text-[#767b89]">
+            Ad-free video &amp; saves
           </div>
         )}
       </div>

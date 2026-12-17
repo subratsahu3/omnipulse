@@ -58,6 +58,7 @@ export async function GET(
           "Content-Type": prepared.mimeType,
           "Content-Length": String(stat.size),
           "Content-Disposition": `attachment; filename="${prepared.downloadName}"`,
+          "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },
       });
@@ -74,6 +75,7 @@ export async function GET(
       const headers = new Headers({
         "Content-Type": prepared.mimeType,
         "Content-Disposition": `attachment; filename="${prepared.downloadName}"`,
+        "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       });
       const len = upstream.headers.get("content-length");

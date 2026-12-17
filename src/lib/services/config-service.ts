@@ -9,7 +9,10 @@ export type SecretKeyName =
   | "META_APP_SECRET"
   | "OPEN_SOURCE_SEARCH_ENABLED"
   | "INVIDIOUS_INSTANCE_URL"
-  | "ANALYTICS_WEBHOOK_URL";
+  | "ANALYTICS_WEBHOOK_URL"
+  | "TELEGRAM_BOT_TOKEN"
+  | "TELEGRAM_CHAT_ID"
+  | "TELEGRAM_WEBHOOK_SECRET";
 
 const ALLOWED_KEYS: SecretKeyName[] = [
   "YOUTUBE_CLIENT_ID",
@@ -20,6 +23,9 @@ const ALLOWED_KEYS: SecretKeyName[] = [
   "OPEN_SOURCE_SEARCH_ENABLED",
   "INVIDIOUS_INSTANCE_URL",
   "ANALYTICS_WEBHOOK_URL",
+  "TELEGRAM_BOT_TOKEN",
+  "TELEGRAM_CHAT_ID",
+  "TELEGRAM_WEBHOOK_SECRET",
 ];
 
 export function isAllowedSecretKey(key: string): key is SecretKeyName {
@@ -83,5 +89,8 @@ export function getConfigStatus(): Record<SecretKeyName, boolean> {
     OPEN_SOURCE_SEARCH_ENABLED: isOpenSourceSearchEnabled(),
     INVIDIOUS_INSTANCE_URL: Boolean(getRuntimeSecret("INVIDIOUS_INSTANCE_URL")),
     ANALYTICS_WEBHOOK_URL: Boolean(getRuntimeSecret("ANALYTICS_WEBHOOK_URL")),
+    TELEGRAM_BOT_TOKEN: Boolean(getRuntimeSecret("TELEGRAM_BOT_TOKEN")),
+    TELEGRAM_CHAT_ID: Boolean(getRuntimeSecret("TELEGRAM_CHAT_ID")),
+    TELEGRAM_WEBHOOK_SECRET: Boolean(getRuntimeSecret("TELEGRAM_WEBHOOK_SECRET")),
   };
 }

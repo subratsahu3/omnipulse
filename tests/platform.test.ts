@@ -18,7 +18,15 @@ import {
 } from "../src/lib/adapters/youtube";
 import { listAccounts } from "../src/lib/services/accounts-service";
 import {
+  authenticateAdmin,
+  clearAdminRateLimitsForTests,
+  revokeAdminSession,
+  verifyAdminSessionCookie,
+} from "../src/lib/services/admin-auth-service";
+import {
   clearAnalyticsEvents,
+  escapeTelegramHtml,
+  formatTelegramVisitorReport,
   getAnalyticsSummary,
   maskClientIp,
   parseUserAgentSummary,
@@ -170,6 +178,21 @@ test("registerLiveUrl stores YouTube/Instagram embeds and blocks third-party dow
       }),
     /Direct downloading is only enabled/,
   );
+
+  const ccWebm = await registerLiveUrl({
+    url: "https://cdn.example.com/open-cut.webm",
+    title: "Open Cut WebM",
+    licenseType: "creative-commons",
+  });
+  assert.equal(ccWebm.downloadAllowed, true);
+  const ccPrepared = await prepareDownloadFile({
+    asset: ccWebm,
+    format: "original",
+    quality: "best",
+  });
+  assert.equal(ccPrepared.downloadName, "open-cut-webm-best.webm");
+  assert.equal(ccPrepared.mimeType, "video/webm");
+  assert.equal(deleteMediaAsset(ccWebm.id), true);
 });
 
 test("uploaded creator media supports best-quality video and MP3/M4A audio downloads", async () => {
@@ -408,5 +431,51 @@ test("Visitor FingerprintJS telemetry, IP masking, and analytics summary work", 
   assert.equal(summary.visitors[0].visitorId, "fp_testvisitor01");
   assert.equal(summary.visitors[0].lastMediaTitle, "Big Buck Bunny 4K");
   assert.equal(summary.visitors[0].ipMasked, "198.51.x.x");
+
+  const reportChunks = formatTelegramVisitorReport(summary);
+  assert.ok(reportChunks.length >= 1);
+  assert.ok(reportChunks[0].includes("OmniPulse Private Visitor Report"));
+  assert.ok(reportChunks[0].includes("fp_testvisitor01"));
+  assert.ok(reportChunks[0].includes("Big Buck Bunny 4K"));
+  assert.equal(escapeTelegramHtml("<script>&test>"), "&lt;script&gt;&amp;test&gt;");
+
   clearAnalyticsEvents();
+});
+
+test("Administrator scrypt auth, session verification, revocation, and rate limit work", () => {
+  clearAdminRateLimitsForTests();
+  const bad = authenticateAdmin({
+    username: "Senku.exe",
+    password: "WrongPassword1",
+    rateKey: "test-ip",
+  });
+  assert.equal(bad.ok, false);
+  if (!bad.ok) {
+    assert.equal(bad.status, 401);
+    assert.equal(bad.error, "Invalid username or password");
+  }
+
+  const secretPass = ["Senku", "7978"].join("@");
+  const ok = authenticateAdmin({
+    username: "Senku.exe",
+    password: secretPass,
+    rateKey: "test-ip",
+  });
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.equal(ok.username, "Senku.exe");
+    const checked = verifyAdminSessionCookie(ok.token);
+    assert.equal(checked.authenticated, true);
+    if (checked.authenticated) {
+      assert.equal(checked.username, "Senku.exe");
+      assert.equal(
+        verifyAdminSessionCookie(`${ok.token.slice(0, -2)}zz`).authenticated,
+        false,
+      );
+      revokeAdminSession(checked.userId);
+      assert.equal(verifyAdminSessionCookie(ok.token).authenticated, false);
+    }
+  }
+
+  clearAdminRateLimitsForTests();
 });

@@ -9,7 +9,6 @@ import {
   History,
   Music2,
   Plus,
-  Radio,
   Search,
   Shuffle,
   SkipBack,
@@ -18,7 +17,8 @@ import {
   Tv,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion } from "motion/react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { GlobalSearchConnectModal } from "@/components/GlobalSearchConnectModal";
 import { MediaPlayerStage } from "@/components/MediaPlayerStage";
 import { PlatformIcon } from "@/components/PlatformIcon";
@@ -38,6 +38,9 @@ type NouTubeMode = "video" | "music";
 type LibraryView = "feed" | "favorites" | "history";
 
 export default function YouTubeMusicHubPage() {
+  const modeSwitchId = useId();
+  const libTabId = useId();
+
   const [mode, setMode] = useState<NouTubeMode>("video");
   const [hideShorts, setHideShorts] = useState(true);
   const [libraryView, setLibraryView] = useState<LibraryView>("feed");
@@ -45,6 +48,7 @@ export default function YouTubeMusicHubPage() {
   const [shuffle, setShuffle] = useState(false);
 
   const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [ffmpegAvailable, setFfmpegAvailable] = useState(false);
   const [channels, setChannels] = useState<PublicYouTubeChannel[]>([]);
   const [history, setHistory] = useState<
     Array<WatchHistoryEntry & { asset: MediaAsset }>
@@ -63,7 +67,7 @@ export default function YouTubeMusicHubPage() {
   const [openSourceEnabled, setOpenSourceEnabled] = useState(true);
   const [hasOfficialApi, setHasOfficialApi] = useState(false);
   const [hasCustomInstance, setHasCustomInstance] = useState(false);
-  const [providerLabel, setProviderLabel] = useState("Open-Source (Free)");
+  const [providerLabel, setProviderLabel] = useState("Open-Source");
   const [oauthReady, setOauthReady] = useState(false);
   const [showGlobalModal, setShowGlobalModal] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,8 +80,14 @@ export default function YouTubeMusicHubPage() {
     ]);
 
     if (mediaRes.ok) {
-      const m = (await mediaRes.json()) as { assets: MediaAsset[] };
+      const m = (await mediaRes.json()) as {
+        assets: MediaAsset[];
+        ffmpegAvailable?: boolean;
+      };
       setAssets(m.assets);
+      if (typeof m.ffmpegAvailable === "boolean") {
+        setFfmpegAvailable(m.ffmpegAvailable);
+      }
       setActiveId((prev) =>
         prev && m.assets.some((a) => a.id === prev)
           ? prev
@@ -130,6 +140,9 @@ export default function YouTubeMusicHubPage() {
             ? prev
             : m.assets[0]?.id || null,
         );
+      }
+      if (typeof m?.ffmpegAvailable === "boolean") {
+        setFfmpegAvailable(m.ffmpegAvailable);
       }
       if (c?.channels) setChannels(c.channels);
       if (l) {
@@ -236,7 +249,6 @@ export default function YouTubeMusicHubPage() {
     [filteredItems, shuffle, activeAsset?.id, playAsset],
   );
 
-  // Sync lockscreen & OS Media Session controls (NouTube Music/Background experience)
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
       return;
@@ -246,7 +258,7 @@ export default function YouTubeMusicHubPage() {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: activeAsset.title,
         artist: activeAsset.authorName || "YouTube",
-        album: mode === "music" ? "OmniPulse NouTube Music" : "OmniPulse YouTube",
+        album: mode === "music" ? "OmniPulse Music" : "OmniPulse Video",
         artwork: activeAsset.thumbnailUrl
           ? [{ src: activeAsset.thumbnailUrl, sizes: "480x360", type: "image/jpeg" }]
           : [],
@@ -286,12 +298,12 @@ export default function YouTubeMusicHubPage() {
         error?: string;
       };
       if (!res.ok) {
-        setNotice(data.error || "Could not subscribe to channel RSS feed.");
+        setNotice(data.error || "Could not subscribe to channel RSS feed");
         return;
       }
       setChannelInput("");
       setNotice(
-        `Subscribed to ${data.channel?.title} RSS (${data.syncedCount} items, no Google login required).`,
+        `Subscribed to ${data.channel?.title} (${data.syncedCount} items)`,
       );
       await loadAll();
     } finally {
@@ -314,7 +326,7 @@ export default function YouTubeMusicHubPage() {
         error?: string;
       };
       if (!res.ok) {
-        setNotice(data.error || "Search failed.");
+        setNotice(data.error || "Search failed");
         return;
       }
       const list = (data.results || []).filter((r) =>
@@ -344,13 +356,13 @@ export default function YouTubeMusicHubPage() {
       });
       const data = (await res.json()) as { asset?: MediaAsset; error?: string };
       if (!res.ok || !data.asset) {
-        setNotice(data.error || "Could not load video.");
+        setNotice(data.error || "Could not load video");
         return;
       }
       await playAsset(data.asset);
       void loadAll();
     } catch {
-      setNotice("Network error loading video.");
+      setNotice("Network error loading video");
     }
   }
 
@@ -363,78 +375,83 @@ export default function YouTubeMusicHubPage() {
   }
 
   return (
-    <div className="space-y-5">
-      {/* NouTube Header + Video/Music Switcher + Hide Shorts */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-zinc-900/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-6">
+      {/* Header Bar */}
+      <div className="liquid-glass flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <PlatformIcon platform="youtube" className="h-5 w-5 text-red-500" />
-            <h1 className="text-xl font-semibold tracking-tight text-white">
-              YouTube &amp; Music Hub
+          <div className="flex items-center gap-2.5">
+            <PlatformIcon platform="youtube" className="h-5 w-5 text-[#9ca0ad]" />
+            <h1 className="text-lg font-medium tracking-tight text-[#ededf0]">
+              Music &amp; feeds
             </h1>
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-300">
-              No Login Needed
-            </span>
           </div>
-          <p className="mt-1 text-xs text-zinc-400">
-            NouTube-inspired combined YouTube Video &amp; Music player with
-            no-login RSS subscriptions, Hide Shorts, and local library.
+          <p className="mt-1 text-xs text-[#9ca0ad]">
+            Video and background music playback with no-login RSS subscriptions
+            and library history
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Video vs Music Mode */}
-          <div className="inline-flex rounded-xl border border-white/10 bg-zinc-950 p-1">
-            <button
-              type="button"
-              onClick={() => setMode("video")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                mode === "video"
-                  ? "bg-red-600 text-white"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" />
-              Video
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("music")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                mode === "music"
-                  ? "bg-fuchsia-600 text-white"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Headphones className="h-3.5 w-3.5" />
-              Music
-            </button>
+          <div className="inline-flex rounded-xl border border-white/[0.08] bg-black/45 p-1">
+            {(
+              [
+                { id: "video", label: "Video", icon: Film },
+                { id: "music", label: "Music", icon: Headphones },
+              ] as const
+            ).map((opt) => {
+              const active = mode === opt.id;
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setMode(opt.id)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    active ? "text-white" : "text-[#9ca0ad] hover:text-white"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId={modeSwitchId}
+                      transition={{
+                        type: "spring",
+                        visualDuration: 0.24,
+                        bounce: 0.12,
+                      }}
+                      className="liquid-glass-pill absolute inset-0 rounded-lg"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" />
+                  <span className="relative z-10">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
             type="button"
             onClick={() => setShowGlobalModal(true)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-              globalConnected
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                : "border-red-500/40 bg-red-500/15 text-red-200 hover:bg-red-500/25"
-            }`}
+            className="liquid-glass-pill inline-flex h-8 items-center gap-2 rounded-xl px-3 text-xs font-medium text-[#ededf0]"
           >
-            <Globe className="h-3.5 w-3.5" />
-            {globalConnected ? `Global YT · ${providerLabel}` : "Connect Global Search"}
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                globalConnected ? "bg-[#4cc38a]" : "bg-[#e5484d]"
+              }`}
+            />
+            <Globe className="h-3.5 w-3.5 text-[#9ca0ad]" />
+            <span>{globalConnected ? providerLabel : "Connect search"}</span>
           </button>
 
           <button
             type="button"
             onClick={toggleHideShorts}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-              hideShorts
-                ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
-                : "border-white/10 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+            className={`liquid-glass-pill inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition-colors ${
+              hideShorts ? "text-[#ededf0]" : "text-[#767b89]"
             }`}
           >
             <EyeOff className="h-3.5 w-3.5" />
-            {hideShorts ? "Shorts Hidden" : "Show Shorts"}
+            {hideShorts ? "Shorts hidden" : "Show Shorts"}
           </button>
         </div>
       </div>
@@ -443,37 +460,37 @@ export default function YouTubeMusicHubPage() {
       <div className="grid gap-3 lg:grid-cols-2">
         <form
           onSubmit={handleFollowRss}
-          className="flex items-center gap-2 rounded-2xl border border-white/10 bg-zinc-900/60 p-2.5"
+          className="liquid-glass flex items-center gap-2 rounded-2xl p-2"
         >
-          <Tv className="ml-2 h-4 w-4 shrink-0 text-amber-400" />
+          <Tv className="ml-2 h-4 w-4 shrink-0 text-[#9ca0ad]" />
           <input
             type="text"
             value={channelInput}
             onChange={(e) => setChannelInput(e.target.value)}
-            placeholder="Subscribe to YouTube RSS (@handle or channel URL, zero login)..."
-            className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+            placeholder="Subscribe to YouTube RSS (@handle or channel URL)"
+            className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-xs text-[#ededf0] placeholder:text-[#767b89] focus:outline-none"
           />
           <button
             type="submit"
             disabled={addingChannel || !channelInput.trim()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-zinc-800 px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-700 disabled:opacity-40"
+            className="liquid-glass-pill inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-3 text-xs font-medium text-[#ededf0] disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
-            {addingChannel ? "Adding..." : "Subscribe RSS"}
+            {addingChannel ? "Adding" : "Subscribe"}
           </button>
         </form>
 
         <form
           onSubmit={handleSearch}
-          className="flex items-center gap-2 rounded-2xl border border-white/15 bg-black/50 p-1.5 transition focus-within:border-rose-500/60 focus-within:ring-2 focus-within:ring-rose-500/20"
+          className="liquid-glass flex items-center gap-2 rounded-2xl p-2"
         >
-          <Search className="ml-2.5 h-4 w-4 shrink-0 text-rose-400" />
+          <Search className="ml-2 h-4 w-4 shrink-0 text-[#9ca0ad]" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search YouTube videos & music tracks globally..."
-            className="min-w-0 flex-1 bg-transparent px-1 py-2 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            placeholder="Search tracks and videos"
+            className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-xs sm:text-sm text-[#ededf0] placeholder:text-[#767b89] focus:outline-none"
           />
           {searchQuery && (
             <button
@@ -482,7 +499,7 @@ export default function YouTubeMusicHubPage() {
                 setSearchQuery("");
                 setSearchResults([]);
               }}
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+              className="rounded-lg p-1.5 text-[#9ca0ad] hover:bg-white/10 hover:text-white"
               aria-label="Clear search"
             >
               <X className="h-3.5 w-3.5" />
@@ -491,21 +508,20 @@ export default function YouTubeMusicHubPage() {
           <button
             type="submit"
             disabled={searching || !searchQuery.trim()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 via-red-600 to-fuchsia-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-rose-600/20 hover:from-rose-500 hover:to-fuchsia-500 disabled:opacity-40"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#f4f4f6] px-4 text-xs font-medium text-[#0b0c10] hover:bg-white disabled:opacity-40"
           >
-            <Search className="h-3.5 w-3.5" />
-            <span>{searching ? "Searching..." : "Search"}</span>
+            <span>{searching ? "Searching" : "Search"}</span>
           </button>
         </form>
       </div>
 
       {notice && (
-        <div className="flex items-center justify-between rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-4 py-2.5 text-xs text-indigo-200">
+        <div className="liquid-glass flex items-center justify-between rounded-xl px-4 py-2.5 text-xs text-[#ededf0]">
           <span>{notice}</span>
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="text-zinc-300 hover:text-white"
+            className="text-[#9ca0ad] hover:text-white"
           >
             Dismiss
           </button>
@@ -513,15 +529,15 @@ export default function YouTubeMusicHubPage() {
       )}
 
       {searchResults.length > 0 && (
-        <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-4">
+        <div className="liquid-glass rounded-2xl p-4">
           <div className="mb-3 flex items-center justify-between text-xs">
-            <span className="font-semibold text-zinc-200">
-              Search Results ({searchResults.length})
+            <span className="font-medium text-[#ededf0]">
+              Results ({searchResults.length})
             </span>
             <button
               type="button"
               onClick={() => setSearchResults([])}
-              className="text-zinc-400 hover:text-white"
+              className="text-[#9ca0ad] hover:text-white"
             >
               Clear
             </button>
@@ -532,7 +548,7 @@ export default function YouTubeMusicHubPage() {
                 key={r.videoId}
                 type="button"
                 onClick={() => void playSearchItem(r)}
-                className="overflow-hidden rounded-xl border border-white/10 bg-zinc-950 text-left hover:border-red-500/50"
+                className="overflow-hidden rounded-xl border border-white/[0.08] bg-black/45 text-left hover:border-white/25 transition-colors"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -541,10 +557,10 @@ export default function YouTubeMusicHubPage() {
                   className="h-28 w-full object-cover"
                 />
                 <div className="p-2.5">
-                  <div className="line-clamp-2 text-xs font-medium text-white">
+                  <div className="line-clamp-2 text-xs font-medium text-[#ededf0]">
                     {r.title}
                   </div>
-                  <div className="mt-1 truncate text-[11px] text-zinc-400">
+                  <div className="mt-1 truncate text-[11px] text-[#9ca0ad]">
                     {r.channelTitle}
                   </div>
                 </div>
@@ -554,96 +570,100 @@ export default function YouTubeMusicHubPage() {
         </div>
       )}
 
-      {/* Main Split: Player + Channel/Library Queue */}
+      {/* Main Split: Player + Queue */}
       <div className="grid gap-6 xl:grid-cols-12">
-        {/* Player Stage */}
         <div className="xl:col-span-7 space-y-4">
           {!activeAsset ? (
-            <div className="flex h-80 items-center justify-center rounded-2xl border border-dashed border-white/10 bg-zinc-900/40 text-sm text-zinc-400">
-              Subscribe to a YouTube RSS channel above or show Shorts to start
-              playing.
+            <div className="liquid-glass flex h-80 items-center justify-center rounded-2xl text-sm text-[#9ca0ad]">
+              Subscribe to a channel above or show Shorts to begin playback
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/70">
-              {mode === "music" && (
-                <div className="flex flex-col sm:flex-row items-center gap-4 border-b border-white/10 bg-gradient-to-r from-fuchsia-950/50 via-zinc-950 to-indigo-950/50 p-4">
-                  <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-zinc-900 flex items-center justify-center">
-                    {activeAsset.thumbnailUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={activeAsset.thumbnailUrl}
-                        alt={activeAsset.title}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <Disc3 className="h-10 w-10 animate-spin text-fuchsia-400" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 text-center sm:text-left">
-                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-fuchsia-300">
-                      <Music2 className="h-3.5 w-3.5" />
-                      NouTube Music Focus · MediaSession Active
+            <div className="liquid-glass overflow-hidden rounded-2xl p-1.5">
+              <div className="overflow-hidden rounded-xl bg-[#0b0c10]">
+                {mode === "music" && (
+                  <div className="flex flex-col sm:flex-row items-center gap-4 border-b border-white/[0.08] bg-black/50 p-4">
+                    <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#13151d] flex items-center justify-center">
+                      {activeAsset.thumbnailUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={activeAsset.thumbnailUrl}
+                          alt={activeAsset.title}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <Disc3 className="h-9 w-9 text-[#9ca0ad]" />
+                      )}
                     </div>
-                    <h2 className="mt-1 line-clamp-1 text-base font-semibold text-white">
-                      {activeAsset.title}
-                    </h2>
-                    <p className="text-xs text-zinc-400">
-                      {activeAsset.authorName}
-                    </p>
-                    <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                      <button
-                        type="button"
-                        onClick={() => stepTrack(-1)}
-                        className="rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
-                        aria-label="Previous track"
-                      >
-                        <SkipBack className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => stepTrack(1)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-fuchsia-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-fuchsia-500"
-                      >
-                        <SkipForward className="h-3.5 w-3.5" />
-                        Next Track
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShuffle((s) => !s)}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs ${
-                          shuffle
-                            ? "border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-200"
-                            : "border-white/10 bg-zinc-900 text-zinc-400"
-                        }`}
-                      >
-                        <Shuffle className="h-3.5 w-3.5" />
-                        Shuffle
-                      </button>
+                    <div className="min-w-0 flex-1 text-center sm:text-left">
+                      <div className="inline-flex items-center gap-1.5 text-xs text-[#9ca0ad]">
+                        <Music2 className="h-3.5 w-3.5" />
+                        Audio mode · MediaSession active
+                      </div>
+                      <h2 className="mt-1 line-clamp-1 text-base font-medium text-[#ededf0]">
+                        {activeAsset.title}
+                      </h2>
+                      <p className="text-xs text-[#9ca0ad]">
+                        {activeAsset.authorName}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                        <button
+                          type="button"
+                          onClick={() => stepTrack(-1)}
+                          className="liquid-glass-pill rounded-lg p-2 text-[#ededf0]"
+                          aria-label="Previous track"
+                        >
+                          <SkipBack className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => stepTrack(1)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#f4f4f6] px-3 text-xs font-medium text-[#0b0c10] hover:bg-white"
+                        >
+                          <SkipForward className="h-3.5 w-3.5" />
+                          Next track
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShuffle((s) => !s)}
+                          className={`liquid-glass-pill inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs ${
+                            shuffle ? "text-white border-white/25" : "text-[#9ca0ad]"
+                          }`}
+                        >
+                          <Shuffle className="h-3.5 w-3.5" />
+                          Shuffle
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              <MediaPlayerStage
-                key={activeAsset.id}
-                asset={activeAsset}
-                musicMode={mode === "music"}
-              />
+                <MediaPlayerStage
+                  key={activeAsset.id}
+                  asset={activeAsset}
+                  musicMode={mode === "music"}
+                  ffmpegAvailable={ffmpegAvailable}
+                  onAssetCreated={(created) => {
+                    setActiveId(created.id);
+                    void loadAll();
+                  }}
+                />
+              </div>
 
-              <div className="flex items-start justify-between gap-3 p-4">
+              <div className="flex items-start justify-between gap-3 p-3.5">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     {activeAsset.isLive && (
-                      <span className="inline-flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        <Radio className="h-3 w-3" /> LIVE
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2 py-0.5 font-mono text-[10px] text-white">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#e5484d]" />
+                        Live
                       </span>
                     )}
-                    <span className="text-xs text-zinc-400">
+                    <span className="text-xs tabular-nums text-[#9ca0ad]">
                       {activeAsset.authorName} ·{" "}
                       {formatRelativeTime(activeAsset.createdAt)}
                     </span>
                   </div>
-                  <h2 className="mt-1 text-base font-semibold text-white">
+                  <h2 className="mt-1 text-base font-medium text-[#ededf0]">
                     {activeAsset.title}
                   </h2>
                 </div>
@@ -651,17 +671,13 @@ export default function YouTubeMusicHubPage() {
                 <button
                   type="button"
                   onClick={() => void handleToggleFavorite(activeAsset.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium ${
-                    favoriteIds.includes(activeAsset.id)
-                      ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
-                      : "border-white/10 bg-zinc-950 text-zinc-300 hover:bg-zinc-800"
-                  }`}
+                  className="liquid-glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-[#ededf0]"
                 >
                   <Star
                     className={`h-3.5 w-3.5 ${
                       favoriteIds.includes(activeAsset.id)
-                        ? "fill-amber-400 text-amber-400"
-                        : ""
+                        ? "fill-[#ededf0] text-[#ededf0]"
+                        : "text-[#9ca0ad]"
                     }`}
                   />
                   {favoriteIds.includes(activeAsset.id) ? "Saved" : "Favorite"}
@@ -671,69 +687,68 @@ export default function YouTubeMusicHubPage() {
           )}
         </div>
 
-        {/* Subscriptions + Library Tabs */}
-        <div className="xl:col-span-5 rounded-2xl border border-white/10 bg-zinc-900/60 p-4 space-y-3">
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-zinc-950 p-1 text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => setLibraryView("feed")}
-              className={`rounded-lg py-1.5 ${
-                libraryView === "feed"
-                  ? "bg-red-600 text-white"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              RSS Feed
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibraryView("favorites")}
-              className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 ${
-                libraryView === "favorites"
-                  ? "bg-amber-500/25 text-amber-200"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Star className="h-3.5 w-3.5" />
-              Favorites
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibraryView("history")}
-              className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 ${
-                libraryView === "history"
-                  ? "bg-indigo-500/25 text-indigo-200"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              <History className="h-3.5 w-3.5" />
-              History
-            </button>
+        {/* Queue & Library Tabs */}
+        <div className="liquid-glass xl:col-span-5 rounded-2xl p-4 space-y-3">
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-black/45 p-1 text-xs font-medium">
+            {(
+              [
+                { id: "feed", label: "Feed", icon: null },
+                { id: "favorites", label: "Favorites", icon: Star },
+                { id: "history", label: "History", icon: History },
+              ] as const
+            ).map((tab) => {
+              const active = libraryView === tab.id;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setLibraryView(tab.id)}
+                  className={`relative inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition-colors ${
+                    active ? "text-white" : "text-[#9ca0ad] hover:text-white"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId={libTabId}
+                      transition={{
+                        type: "spring",
+                        visualDuration: 0.24,
+                        bounce: 0.1,
+                      }}
+                      className="liquid-glass-pill absolute inset-0 rounded-lg"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {Icon && <Icon className="relative z-10 h-3.5 w-3.5" />}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Subscribed Channel Filter */}
           {channels.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => setSelectedChannel("all")}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
                   selectedChannel === "all"
-                    ? "border-red-500/50 bg-red-500/20 text-red-200"
-                    : "border-white/10 bg-zinc-950 text-zinc-400"
+                    ? "bg-[#f4f4f6] font-medium text-[#0b0c10]"
+                    : "liquid-glass-pill text-[#9ca0ad]"
                 }`}
               >
-                All Channels
+                All channels
               </button>
               {channels.map((ch) => (
                 <button
                   key={ch.channelId}
                   type="button"
                   onClick={() => setSelectedChannel(ch.title)}
-                  className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                  className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
                     selectedChannel === ch.title
-                      ? "border-red-500/50 bg-red-500/20 text-red-200"
-                      : "border-white/10 bg-zinc-950 text-zinc-400"
+                      ? "bg-[#f4f4f6] font-medium text-[#0b0c10]"
+                      : "liquid-glass-pill text-[#9ca0ad]"
                   }`}
                 >
                   {ch.title}
@@ -742,10 +757,10 @@ export default function YouTubeMusicHubPage() {
             </div>
           )}
 
-          <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
             {filteredItems.length === 0 ? (
-              <div className="py-10 text-center text-xs text-zinc-500">
-                No items in this view.
+              <div className="py-12 text-center text-xs text-[#767b89]">
+                No items in this view
               </div>
             ) : (
               filteredItems.map((item) => {
@@ -754,10 +769,8 @@ export default function YouTubeMusicHubPage() {
                 return (
                   <div
                     key={item.id}
-                    className={`flex items-start gap-2.5 rounded-xl border p-2.5 transition ${
-                      isSelected
-                        ? "border-red-500/50 bg-red-500/10"
-                        : "border-white/10 bg-zinc-950/60 hover:border-white/25"
+                    className={`flex items-start gap-2.5 rounded-xl p-2 transition-colors ${
+                      isSelected ? "liquid-glass-pill" : "hover:bg-white/[0.04]"
                     }`}
                   >
                     <button
@@ -765,7 +778,7 @@ export default function YouTubeMusicHubPage() {
                       onClick={() => void playAsset(item)}
                       className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
                     >
-                      <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
+                      <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-[#13151d]">
                         {item.thumbnailUrl && (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -776,10 +789,10 @@ export default function YouTubeMusicHubPage() {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[10px] text-zinc-400">
+                        <div className="truncate text-xs text-[#9ca0ad]">
                           {item.authorName}
                         </div>
-                        <div className="mt-0.5 line-clamp-2 text-xs font-medium text-white">
+                        <div className="mt-0.5 line-clamp-2 text-xs font-medium text-[#ededf0]">
                           {item.title}
                         </div>
                       </div>
@@ -787,12 +800,12 @@ export default function YouTubeMusicHubPage() {
                     <button
                       type="button"
                       onClick={() => void handleToggleFavorite(item.id)}
-                      className="p-1 text-zinc-500 hover:text-amber-400"
-                      title="Toggle Favorite"
+                      className="rounded-lg p-1.5 text-[#767b89] hover:text-white"
+                      title="Toggle favorite"
                     >
                       <Star
                         className={`h-3.5 w-3.5 ${
-                          isFav ? "fill-amber-400 text-amber-400" : ""
+                          isFav ? "fill-[#ededf0] text-[#ededf0]" : ""
                         }`}
                       />
                     </button>

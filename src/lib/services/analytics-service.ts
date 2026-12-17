@@ -58,6 +58,9 @@ export interface AnalyticsSummary {
   watchesCount: number;
   downloadsCount: number;
   webhookConfigured: boolean;
+  telegramConfigured: boolean;
+  telegramTokenSaved: boolean;
+  telegramChatSaved: boolean;
   activeWatchers: UniqueVisitorSummary[];
   visitors: UniqueVisitorSummary[];
   recentEvents: VisitorEventRecord[];
@@ -72,6 +75,243 @@ const VALID_EVENT_TYPES = new Set<VisitorEventType>([
 ]);
 
 const recentWebhookAlerts = new Map<string, number>();
+const recentTelegramAlerts = new Map<string, number>();
+
+export function escapeTelegramHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function isValidTelegramToken(token: string): boolean {
+  return /^\d+:[A-Za-z0-9_-]{20,}$/.test(token.trim());
+}
+
+function isValidTelegramChatId(chatId: string): boolean {
+  return /^-?\d+$/.test(chatId.trim());
+}
+
+export function formatTelegramVisitorReport(
+  summary: AnalyticsSummary,
+  maxVisitors = 12,
+  maxEvents = 15,
+): string[] {
+  const headerLines = [
+    "<b>OmniPulse Private Visitor Report</b>",
+    `Live (5m): <b>${summary.liveNowCount}</b> | Unique: <b>${summary.totalUniqueVisitors}</b> | Today: <b>${summary.todayVisits}</b> | Watches: <b>${summary.watchesCount}</b> | Saves: <b>${summary.downloadsCount}</b>`,
+    "",
+  ];
+
+  const visitorLines: string[] = ["<b>Visitors</b>"];
+  if (summary.visitors.length === 0) {
+    visitorLines.push("No visitors recorded yet.");
+  } else {
+    for (const v of summary.visitors.slice(0, maxVisitors)) {
+      const status = v.isLive ? "LIVE" : "idle";
+      const target = v.lastMediaTitle
+        ? `Watching: ${v.lastMediaTitle}`
+        : `Page: ${v.lastPage}`;
+      visitorLines.push(
+        `• <code>${escapeTelegramHtml(v.visitorId)}</code> [${status}] · ${escapeTelegramHtml(v.deviceType)}/${escapeTelegramHtml(v.os)}/${escapeTelegramHtml(v.browser)} · IP <code>${escapeTelegramHtml(v.ipMasked)}</code>`,
+      );
+      visitorLines.push(
+        `  ${escapeTelegramHtml(target)} (${v.visitsCount} visits, ${v.watchesCount} watches, ${v.downloadsCount} saves)`,
+      );
+    }
+  }
+
+  const historyLines: string[] = ["", "<b>Recent History</b>"];
+  if (summary.recentEvents.length === 0) {
+    historyLines.push("No recent events yet.");
+  } else {
+    for (const ev of summary.recentEvents.slice(0, maxEvents)) {
+      const ts = ev.createdAt.slice(11, 19) || ev.createdAt;
+      const what = ev.mediaTitle || ev.pagePath;
+      historyLines.push(
+        `• [${escapeTelegramHtml(ts)} UTC] <b>${escapeTelegramHtml(ev.eventType)}</b> — ${escapeTelegramHtml(what)} (<code>${escapeTelegramHtml(ev.visitorId.slice(0, 12))}</code> · ${escapeTelegramHtml(ev.os)}/${escapeTelegramHtml(ev.browser)})`,
+      );
+    }
+  }
+
+  const allLines = [...headerLines, ...visitorLines, ...historyLines];
+  const chunks: string[] = [];
+  let current = "";
+  for (const line of allLines) {
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length > 3700) {
+      if (current) chunks.push(current);
+      current = line.slice(0, 3700);
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+export async function sendTelegramMessage(
+  htmlText: string,
+  overrideToken?: string,
+  overrideChatId?: string,
+): Promise<{ ok: boolean; status: number; message: string }> {
+  const token = (overrideToken ?? getRuntimeSecret("TELEGRAM_BOT_TOKEN")).trim();
+  const chatId = (overrideChatId ?? getRuntimeSecret("TELEGRAM_CHAT_ID")).trim();
+
+  if (!token || !chatId) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Save both Telegram Bot Token and your numeric Chat ID first",
+    };
+  }
+  if (!isValidTelegramToken(token)) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Invalid Telegram bot token format",
+    };
+  }
+  if (!isValidTelegramChatId(chatId)) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Telegram Chat ID must be numeric (for example 123456789)",
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7_000);
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${token}/sendMessage`,
+      {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: htmlText.slice(0, 4000),
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        }),
+      },
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        message: `Telegram API returned HTTP ${res.status}`,
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      message: "Private Telegram message delivered",
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      message:
+        err instanceof Error ? err.message : "Telegram message delivery failed",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function sendTelegramVisitorDigest(): Promise<{
+  ok: boolean;
+  status: number;
+  message: string;
+}> {
+  const summary = getAnalyticsSummary();
+  const chunks = formatTelegramVisitorReport(summary);
+  let delivered = 0;
+  for (const chunk of chunks) {
+    const res = await sendTelegramMessage(chunk);
+    if (!res.ok) return res;
+    delivered += 1;
+  }
+  return {
+    ok: true,
+    status: 200,
+    message: `Sent private visitor list & history to Telegram (${delivered} message${delivered === 1 ? "" : "s"})`,
+  };
+}
+
+export async function detectTelegramChatIdFromBot(
+  optionalToken?: string,
+): Promise<{
+  ok: boolean;
+  chatId?: string;
+  label?: string;
+  message: string;
+}> {
+  const token = (
+    optionalToken?.trim() || getRuntimeSecret("TELEGRAM_BOT_TOKEN")
+  ).trim();
+  if (!token) {
+    return { ok: false, message: "Enter or save your Telegram Bot Token first" };
+  }
+  if (!isValidTelegramToken(token)) {
+    return { ok: false, message: "Invalid Telegram bot token format" };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7_000);
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${token}/getUpdates?limit=10`,
+      { signal: controller.signal },
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: `Telegram API returned HTTP ${res.status}`,
+      };
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      result?: Array<{
+        message?: {
+          chat?: { id?: number; username?: string; first_name?: string; type?: string };
+        };
+      }>;
+    };
+    const chats = (data.result || [])
+      .map((u) => u.message?.chat)
+      .filter((c): c is NonNullable<typeof c> => Boolean(c?.id));
+    const latestPrivate =
+      [...chats].reverse().find((c) => c.type === "private") ||
+      chats[chats.length - 1];
+    if (!latestPrivate?.id) {
+      return {
+        ok: false,
+        message:
+          "No messages found yet — open your bot in Telegram, press Start / send hi, then click Detect Chat ID again",
+      };
+    }
+    const label = latestPrivate.username
+      ? `@${latestPrivate.username}`
+      : latestPrivate.first_name || String(latestPrivate.id);
+    return {
+      ok: true,
+      chatId: String(latestPrivate.id),
+      label,
+      message: `Detected private chat ${label} (${latestPrivate.id})`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error ? err.message : "Failed contacting Telegram API",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function parseUserAgentSummary(userAgent: string): {
   browser: string;
@@ -303,6 +543,46 @@ export function recordVisitorEvent(input: {
     }
   }
 
+  const tgToken = getRuntimeSecret("TELEGRAM_BOT_TOKEN").trim();
+  const tgChatId = getRuntimeSecret("TELEGRAM_CHAT_ID").trim();
+  if (
+    tgToken &&
+    tgChatId &&
+    isValidTelegramToken(tgToken) &&
+    isValidTelegramChatId(tgChatId)
+  ) {
+    const alertKey = `${visitorId}::${eventType}::${mediaId || pagePath}`;
+    const lastAlert = recentTelegramAlerts.get(alertKey) || 0;
+    const now = Date.now();
+    if (now - lastAlert > 60_000) {
+      recentTelegramAlerts.set(alertKey, now);
+      if (recentTelegramAlerts.size > 200) {
+        const oldest = recentTelegramAlerts.keys().next().value;
+        if (oldest) recentTelegramAlerts.delete(oldest);
+      }
+      const actionDesc =
+        eventType === "watch"
+          ? `Watching "${mediaTitle || mediaId || "video"}"`
+          : eventType === "apk_download"
+            ? "Downloaded Android APK"
+            : eventType === "download"
+              ? `Downloaded "${mediaTitle || "media"}"`
+              : eventType === "search"
+                ? `Searched "${mediaTitle}"`
+                : `Visited ${pagePath}`;
+      const tgHtml = [
+        `<b>OmniPulse Visitor</b> (${escapeTelegramHtml(ua.deviceType)} · ${escapeTelegramHtml(ua.os)} · ${escapeTelegramHtml(ua.browser)})`,
+        `ID: <code>${escapeTelegramHtml(visitorId)}</code>`,
+        `Action: ${escapeTelegramHtml(actionDesc)}`,
+        `Host: ${escapeTelegramHtml(sourceHost)} | IP: <code>${escapeTelegramHtml(ipMasked)}</code>`,
+        timezone ? `Timezone: ${escapeTelegramHtml(timezone)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      void sendTelegramMessage(tgHtml, tgToken, tgChatId);
+    }
+  }
+
   return {
     id,
     visitorId,
@@ -456,6 +736,9 @@ export function getAnalyticsSummary(): AnalyticsSummary {
     .filter((v) => v.isLive || v.lastEventType === "watch")
     .slice(0, 12);
 
+  const tgTokenSaved = Boolean(getRuntimeSecret("TELEGRAM_BOT_TOKEN"));
+  const tgChatSaved = Boolean(getRuntimeSecret("TELEGRAM_CHAT_ID"));
+
   return {
     liveNowCount,
     totalUniqueVisitors: totalUniqueRow?.c ?? visitors.length,
@@ -464,6 +747,9 @@ export function getAnalyticsSummary(): AnalyticsSummary {
     watchesCount,
     downloadsCount,
     webhookConfigured: Boolean(getRuntimeSecret("ANALYTICS_WEBHOOK_URL")),
+    telegramConfigured: tgTokenSaved && tgChatSaved,
+    telegramTokenSaved: tgTokenSaved,
+    telegramChatSaved: tgChatSaved,
     activeWatchers,
     visitors,
     recentEvents,
