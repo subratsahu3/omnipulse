@@ -95,6 +95,11 @@ export async function POST(req: NextRequest) {
       language: body.language,
       referrer: body.referrer || req.headers.get("referer") || "",
       ip: forwarded,
+      countryHeader:
+        req.headers.get("x-vercel-ip-country") ||
+        req.headers.get("cf-ipcountry") ||
+        "",
+      cityHeader: req.headers.get("x-vercel-ip-city") || "",
       sourceHost:
         body.sourceHost || req.headers.get("origin") || req.nextUrl.hostname,
     });

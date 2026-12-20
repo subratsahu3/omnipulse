@@ -8,10 +8,10 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
-  Sparkles,
   X,
   Zap,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -21,7 +21,7 @@ export function GlobalSearchConnectModal({
   openSourceEnabled = true,
   hasOfficialApi = false,
   hasCustomInstance = false,
-  providerLabel = "Open-Source (Free)",
+  providerLabel = "Open-Source",
   oauthReady,
   onClose,
   onConnected,
@@ -45,8 +45,6 @@ export function GlobalSearchConnectModal({
     text: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  if (!open) return null;
 
   async function handleQuickAutoConnect() {
     setProbing(true);
@@ -74,19 +72,19 @@ export function GlobalSearchConnectModal({
       if (data.ok) {
         setProbeResult({
           ok: true,
-          text: `Connected ${data.providerLabel || "Engine"} (${data.instanceUsed || "auto"}) in ${data.latencyMs ?? 0}ms · ${data.count ?? 0} live results`,
+          text: `Connected ${data.providerLabel || "Engine"} (${data.instanceUsed || "auto"}) in ${data.latencyMs ?? 0}ms · ${data.count ?? 0} results`,
         });
         onConnected();
       } else {
         setProbeResult({
           ok: false,
-          text: data.error || "Live probe failed; local fallback remains active.",
+          text: data.error || "Live probe failed; local fallback stays active",
         });
       }
     } catch {
       setProbeResult({
         ok: false,
-        text: "Network unreachable while probing engines.",
+        text: "Network unreachable while probing engines",
       });
     } finally {
       setProbing(false);
@@ -104,7 +102,7 @@ export function GlobalSearchConnectModal({
       });
       if (!res.ok) {
         const data = (await res.json()) as { error?: string };
-        setError(data.error || "Failed to update search settings.");
+        setError(data.error || "Failed to update search settings");
         return false;
       }
       onConnected();
@@ -141,9 +139,7 @@ export function GlobalSearchConnectModal({
       INVIDIOUS_INSTANCE_URL: instanceUrl.trim(),
       OPEN_SOURCE_SEARCH_ENABLED: "true",
     });
-    if (ok) {
-      setInstanceUrl("");
-    }
+    if (ok) setInstanceUrl("");
   }
 
   async function handleClearInstance() {
@@ -151,227 +147,229 @@ export function GlobalSearchConnectModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 bg-zinc-900 p-6 shadow-2xl space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <Globe className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-white">
-                Global YouTube Search Engine
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Free built-in open-source search or optional YouTube Data API v3.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-zinc-400 hover:bg-white/10"
-            aria-label="Close modal"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
-            globalConnected
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-              : "border-amber-500/30 bg-amber-500/10 text-amber-200"
-          }`}
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+          onClick={onClose}
         >
-          <span className="inline-flex items-center gap-2 font-medium">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            {globalConnected
-              ? `Active: ${providerLabel}`
-              : "Currently searching subscribed local channels only"}
-          </span>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              disabled={probing || saving}
-              onClick={handleQuickAutoConnect}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50"
-            >
-              {probing ? (
-                <RefreshCw className="h-3 w-3 animate-spin" />
-              ) : (
-                <Zap className="h-3 w-3" />
-              )}
-              {probing ? "Testing..." : "Auto-Switch Fastest"}
-            </button>
-            {hasOfficialApi && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="liquid-glass-elevated max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="liquid-glass-pill flex h-10 w-10 items-center justify-center rounded-xl text-[#ededf0]">
+                  <Globe className="h-5 w-5 text-[#9ca0ad]" />
+                </div>
+                <div>
+                  <h2 className="text-base font-medium text-[#ededf0]">
+                    Global search engine
+                  </h2>
+                  <p className="text-xs text-[#9ca0ad]">
+                    Federated open-source search or optional YouTube API v3 key
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
-                disabled={saving}
-                onClick={handleClearKey}
-                className="text-[11px] text-rose-300 hover:underline"
+                onClick={onClose}
+                className="rounded-lg p-1.5 text-[#9ca0ad] hover:bg-white/10 hover:text-white transition-colors"
+                aria-label="Close modal"
               >
-                Remove Key
+                <X className="h-4 w-4" />
               </button>
-            )}
-          </div>
-        </div>
-
-        {probeResult && (
-          <div
-            className={`rounded-xl border px-3.5 py-2 text-[11px] ${
-              probeResult.ok
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-                : "border-rose-500/30 bg-rose-500/10 text-rose-200"
-            }`}
-          >
-            {probeResult.text}
-          </div>
-        )}
-
-        <div className="rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-[11px] text-zinc-400">
-          <span className="font-semibold text-zinc-200">Automatic Failover Order: </span>
-          {hasOfficialApi ? "1. YouTube API v3 → " : ""}
-          Invidious Parallel Pool → Direct YouTube Parser → Local Channels. If any
-          node fails or hits quota, the next engine takes over automatically.
-        </div>
-
-        {/* Built-in Open-Source Keyless Search */}
-        <div className="space-y-3 rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-3.5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                <Sparkles className="h-3.5 w-3.5" />
-                Open-Source Free Global Search (Zero API Key)
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-zinc-300">
-                Uses federated public <strong>Invidious</strong> open-source API
-                nodes automatically — no Google Cloud signup, billing, or API
-                key required.
-              </p>
             </div>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => handleToggleOpenSource(!openSourceEnabled)}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
-                openSourceEnabled
-                  ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
-                  : "border border-white/15 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
-              }`}
-            >
-              {openSourceEnabled ? "Enabled" : "Enable Free"}
-            </button>
-          </div>
 
-          <form onSubmit={handleSaveInstance} className="space-y-2 pt-1">
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span className="inline-flex items-center gap-1">
-                <Server className="h-3 w-3 text-emerald-400" />
-                Optional Custom Invidious Instance URL
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 px-3.5 py-2.5 text-xs">
+              <span className="inline-flex items-center gap-2 font-medium text-[#ededf0]">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    globalConnected ? "bg-[#4cc38a]" : "bg-[#e5484d]"
+                  }`}
+                />
+                {globalConnected
+                  ? `Active: ${providerLabel}`
+                  : "Local subscribed channels only"}
               </span>
-              {hasCustomInstance && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={probing || saving}
+                  onClick={handleQuickAutoConnect}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#f4f4f6] px-2.5 text-xs font-medium text-[#0b0c10] hover:bg-white disabled:opacity-50"
+                >
+                  {probing ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Zap className="h-3 w-3" />
+                  )}
+                  {probing ? "Testing" : "Test fastest"}
+                </button>
+                {hasOfficialApi && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleClearKey}
+                    className="text-xs text-[#e5484d] hover:underline"
+                  >
+                    Remove key
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {probeResult && (
+              <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-black/50 px-3.5 py-2 text-xs text-[#ededf0]">
+                <CheckCircle2
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    probeResult.ok ? "text-[#4cc38a]" : "text-[#e5484d]"
+                  }`}
+                />
+                <span>{probeResult.text}</span>
+              </div>
+            )}
+
+            <div className="rounded-xl border border-white/[0.08] bg-black/35 px-3.5 py-2.5 text-xs text-[#9ca0ad]">
+              <span className="font-medium text-[#ededf0]">Failover chain: </span>
+              {hasOfficialApi ? "YouTube API v3 -> " : ""}
+              Invidious Parallel Pool -&gt; Direct YouTube Parser -&gt; Local Channels
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-xs font-medium text-[#ededf0]">
+                    Open-source keyless search
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#9ca0ad]">
+                    Uses healthy public Invidious API nodes automatically with no
+                    Google billing or signup
+                  </p>
+                </div>
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={handleClearInstance}
-                  className="text-rose-300 hover:underline"
+                  onClick={() => handleToggleOpenSource(!openSourceEnabled)}
+                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    openSourceEnabled
+                      ? "bg-[#f4f4f6] text-[#0b0c10]"
+                      : "liquid-glass-pill text-[#ededf0]"
+                  }`}
                 >
-                  Use Auto-Discovery
+                  {openSourceEnabled ? "Enabled" : "Enable"}
                 </button>
-              )}
+              </div>
+
+              <form onSubmit={handleSaveInstance} className="space-y-2 pt-1">
+                <div className="flex items-center justify-between text-xs text-[#9ca0ad]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Server className="h-3.5 w-3.5" />
+                    Custom Invidious instance
+                  </span>
+                  {hasCustomInstance && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={handleClearInstance}
+                      className="text-xs text-[#e5484d] hover:underline"
+                    >
+                      Reset auto
+                    </button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={instanceUrl}
+                    onChange={(e) => setInstanceUrl(e.target.value)}
+                    placeholder={
+                      hasCustomInstance
+                        ? "Custom node saved (enter new URL to replace)"
+                        : "https://inv.nadeko.net"
+                    }
+                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0b0c10] px-3 py-2 text-xs text-[#ededf0] placeholder:text-[#767b89] focus:border-white/25 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={saving || !instanceUrl.trim()}
+                    className="liquid-glass-pill shrink-0 rounded-lg px-3 py-2 text-xs font-medium text-[#ededf0] disabled:opacity-40"
+                  >
+                    Save node
+                  </button>
+                </div>
+              </form>
             </div>
-            <div className="flex gap-2">
+
+            <form
+              onSubmit={handleSaveKey}
+              className="space-y-2.5 border-t border-white/[0.08] pt-3"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <label className="inline-flex items-center gap-1.5 font-medium text-[#ededf0]">
+                  <KeyRound className="h-3.5 w-3.5 text-[#9ca0ad]" />
+                  Optional YouTube Data API v3 key
+                </label>
+                <a
+                  href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-[#9ca0ad] hover:text-white"
+                >
+                  Google Cloud <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
               <input
-                type="url"
-                value={instanceUrl}
-                onChange={(e) => setInstanceUrl(e.target.value)}
-                placeholder={
-                  hasCustomInstance
-                    ? "Custom instance saved (enter new URL to replace)"
-                    : "Auto-discovering healthy nodes (e.g. https://invidious.fdn.fr)"
-                }
-                className="min-w-0 flex-1 rounded-lg border border-white/15 bg-zinc-950 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="AIzaSy..."
+                required
+                className="w-full rounded-xl border border-white/10 bg-[#0b0c10] px-3.5 py-2 text-xs text-[#ededf0] placeholder:text-[#767b89] focus:border-white/25 focus:outline-none"
               />
+              {error && <p className="text-xs text-[#e5484d]">{error}</p>}
               <button
                 type="submit"
-                disabled={saving || !instanceUrl.trim()}
-                className="shrink-0 rounded-lg border border-white/15 bg-zinc-800 px-3 py-2 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+                disabled={saving || !apiKey.trim()}
+                className="h-9 w-full rounded-xl bg-[#f4f4f6] text-xs font-medium text-[#0b0c10] hover:bg-white disabled:opacity-40"
               >
-                Save Node
+                {saving ? "Saving" : "Save YouTube API key"}
               </button>
+            </form>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs text-[#9ca0ad]">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#4cc38a]" />
+                Encrypted locally with AES-256-GCM
+              </span>
+              {oauthReady ? (
+                <a
+                  href="/api/oauth/youtube/authorize"
+                  className="font-medium text-[#ededf0] hover:underline"
+                >
+                  Connect Google OAuth
+                </a>
+              ) : (
+                <Link
+                  href="/connect"
+                  onClick={onClose}
+                  className="font-medium text-[#ededf0] hover:underline"
+                >
+                  OAuth settings
+                </Link>
+              )}
             </div>
-          </form>
-        </div>
-
-        {/* Optional Official Google API Key */}
-        <form onSubmit={handleSaveKey} className="space-y-2.5 border-t border-white/10 pt-3">
-          <div className="flex items-center justify-between text-xs">
-            <label className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-              Optional: Own Free YouTube Data API v3 Key
-            </label>
-            <a
-              href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] text-indigo-400 hover:text-indigo-300"
-            >
-              Get Free Google Key <ExternalLink className="h-3 w-3" />
-            </a>
-          </div>
-          <p className="text-[11px] text-zinc-400">
-            Google does not provide a shared open-source key, so each user can
-            either rely on Open-Source Free Search above or paste their own free
-            Google Cloud key (10,000 units/day).
-          </p>
-          <input
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder="AIzaSy..."
-            required
-            className="w-full rounded-xl border border-white/15 bg-zinc-950 px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
-          />
-          {error && <p className="text-xs text-rose-400">{error}</p>}
-          <button
-            type="submit"
-            disabled={saving || !apiKey.trim()}
-            className="w-full rounded-xl bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-40"
-          >
-            {saving ? "Saving..." : "Use Official YouTube API v3 Key"}
-          </button>
-        </form>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-[11px] text-zinc-400">
-          <span className="inline-flex items-center gap-1">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-            Encrypted with AES-256-GCM locally
-          </span>
-          {oauthReady ? (
-            <a
-              href="/api/oauth/youtube/authorize"
-              className="font-semibold text-emerald-400 hover:text-emerald-300"
-            >
-              Or Connect Google OAuth →
-            </a>
-          ) : (
-            <Link
-              href="/connect"
-              onClick={onClose}
-              className="font-semibold text-indigo-400 hover:text-indigo-300"
-            >
-              Configure Google OAuth on /connect →
-            </Link>
-          )}
-        </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

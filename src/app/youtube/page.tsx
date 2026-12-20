@@ -202,6 +202,12 @@ export default function YouTubeMusicHubPage() {
     filteredItems[0] ||
     null;
 
+  const nextHubAsset = useMemo(() => {
+    if (!activeAsset || filteredItems.length <= 1) return null;
+    const idx = filteredItems.findIndex((a) => a.id === activeAsset.id);
+    return filteredItems[idx < 0 ? 0 : (idx + 1) % filteredItems.length] || null;
+  }, [activeAsset, filteredItems]);
+
   const playAsset = useCallback(
     async (asset: MediaAsset) => {
       setActiveId(asset.id);
@@ -642,6 +648,8 @@ export default function YouTubeMusicHubPage() {
                   asset={activeAsset}
                   musicMode={mode === "music"}
                   ffmpegAvailable={ffmpegAvailable}
+                  nextAsset={nextHubAsset}
+                  onNextVideo={() => stepTrack(1)}
                   onAssetCreated={(created) => {
                     setActiveId(created.id);
                     void loadAll();

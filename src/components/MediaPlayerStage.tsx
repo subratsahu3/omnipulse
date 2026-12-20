@@ -12,13 +12,16 @@ import {
   Minimize2,
   Music2,
   Play,
+  Plus,
   Shield,
+  SkipForward,
   Tv,
   Upload,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { enqueueDownloadJob } from "@/lib/download-queue";
 import type { MediaAsset } from "@/lib/types";
 import { HlsVideoPlayer } from "./HlsVideoPlayer";
 
@@ -36,14 +39,22 @@ export function MediaPlayerStage({
   musicMode = false,
   ffmpegAvailable = true,
   theaterMode = false,
+  nextAsset = null,
+  autoAdvance = true,
   onToggleTheater,
+  onToggleAutoAdvance,
+  onNextVideo,
   onAssetCreated,
 }: {
   asset: MediaAsset;
   musicMode?: boolean;
   ffmpegAvailable?: boolean;
   theaterMode?: boolean;
+  nextAsset?: MediaAsset | null;
+  autoAdvance?: boolean;
   onToggleTheater?: () => void;
+  onToggleAutoAdvance?: () => void;
+  onNextVideo?: () => void;
   onAssetCreated?: (created: MediaAsset) => void;
 }) {
   const engineLayoutId = useId();
@@ -56,9 +67,44 @@ export function MediaPlayerStage({
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloadingFmt, setDownloadingFmt] = useState<string | null>(null);
   const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
+  const [upNextCountdown, setUpNextCountdown] = useState<number | null>(null);
 
   const [directAttachUrl, setDirectAttachUrl] = useState("");
   const [attachingDirect, setAttachingDirect] = useState(false);
+
+  useEffect(() => {
+    if (upNextCountdown === null) return;
+    const timer = window.setTimeout(() => {
+      if (upNextCountdown <= 1) {
+        setUpNextCountdown(null);
+        if (onNextVideo) onNextVideo();
+      } else {
+        setUpNextCountdown((c) => (c === null ? null : c - 1));
+      }
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [upNextCountdown, onNextVideo]);
+
+  function handlePlaybackEnded() {
+    if (autoAdvance && nextAsset && onNextVideo) {
+      setUpNextCountdown(5);
+    }
+  }
+
+  function queueFormat(
+    format: "original" | "mp4" | "mp3" | "m4a",
+    quality: "best" | "720p" | "480p",
+    label: string,
+  ) {
+    enqueueDownloadJob({
+      assetId: asset.id,
+      title: asset.title,
+      format,
+      quality,
+      label,
+    });
+    setDownloadMsg(`Added ${label} to Batch Download Queue`);
+  }
 
   async function resolveStreamForVideo() {
     if (!asset.embedId) return null;
@@ -214,8 +260,38 @@ export function MediaPlayerStage({
           </div>
         )}
 
-        {/* Right: Theater Toggle & Easy Download Trigger */}
-        <div className="flex items-center gap-2">
+        {/* Right: Auto-Next, Next Video, Theater Toggle & Easy Download Trigger */}
+        <div className="flex flex-wrap items-center gap-2">
+          {onToggleAutoAdvance && (
+            <button
+              type="button"
+              onClick={onToggleAutoAdvance}
+              className={`liquid-glass-pill inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition ${
+                autoAdvance ? "text-[#ededf0]" : "text-[#767b89]"
+              }`}
+              title="Auto-play next video when playback finishes"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  autoAdvance ? "bg-[#4cc38a]" : "bg-[#767b89]"
+                }`}
+              />
+              <span>Auto-next</span>
+            </button>
+          )}
+
+          {nextAsset && onNextVideo && (
+            <button
+              type="button"
+              onClick={onNextVideo}
+              className="liquid-glass-pill inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#ededf0] active:scale-[0.98] transition"
+              title={`Play next: ${nextAsset.title}`}
+            >
+              <span>Next</span>
+              <SkipForward className="h-3.5 w-3.5 text-[#9ca0ad]" />
+            </button>
+          )}
+
           {onToggleTheater && (
             <button
               type="button"
@@ -355,6 +431,16 @@ export function MediaPlayerStage({
                       </button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      queueFormat("original", "best", "Best Original")
+                    }
+                    className="liquid-glass-pill inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-[#ededf0]"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-[#4cc38a]" />
+                    Add to queue
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -504,13 +590,16 @@ export function MediaPlayerStage({
                     Resolving ad-free direct stream
                   </div>
                 ) : directPlayable ? (
-                  <HlsVideoPlayer
-                    key={`${asset.id}-direct`}
-                    src={directPlayable}
-                    poster={asset.thumbnailUrl || undefined}
-                    autoPlay
-                    className="h-full w-full bg-black"
-                  />
+                  <div className="relative h-full w-full">
+                    <HlsVideoPlayer
+                      key={`${asset.id}-direct`}
+                      src={directPlayable}
+                      poster={asset.thumbnailUrl || undefined}
+                      autoPlay
+                      onEnded={handlePlaybackEnded}
+                      className="h-full w-full bg-black"
+                    />
+                  </div>
                 ) : resolvedStream?.invidiousEmbedUrl ? (
                   <iframe
                     key={`${asset.id}-inv`}
@@ -570,14 +659,55 @@ export function MediaPlayerStage({
       : `/api/media/${asset.id}/stream`;
 
   return (
-    <div className="bg-black">
+    <div className="relative bg-black">
       <HlsVideoPlayer
         key={asset.id}
         src={mediaSrc}
         poster={asset.thumbnailUrl || undefined}
         autoPlay
+        onEnded={handlePlaybackEnded}
         className="aspect-video w-full bg-black"
       />
+
+      <AnimatePresence>
+        {upNextCountdown !== null && nextAsset && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.2 }}
+            className="liquid-glass-elevated absolute right-4 bottom-20 z-30 w-72 rounded-2xl p-3 space-y-2"
+          >
+            <div className="text-[11px] font-mono tabular-nums text-[#9ca0ad]">
+              Up next in {upNextCountdown}s
+            </div>
+            <div className="line-clamp-2 text-xs font-medium text-[#ededf0]">
+              {nextAsset.title}
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setUpNextCountdown(null);
+                  if (onNextVideo) onNextVideo();
+                }}
+                className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#f4f4f6] px-2.5 text-xs font-medium text-[#0b0c10]"
+              >
+                <SkipForward className="h-3 w-3" />
+                Play now
+              </button>
+              <button
+                type="button"
+                onClick={() => setUpNextCountdown(null)}
+                className="liquid-glass-pill h-7 rounded-lg px-2.5 text-xs text-[#9ca0ad] hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {downloadDock}
     </div>
   );

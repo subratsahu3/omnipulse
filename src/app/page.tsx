@@ -59,6 +59,7 @@ export default function YouTubeHomePage() {
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [activeAsset, setActiveAsset] = useState<MediaAsset | null>(null);
   const [theaterMode, setTheaterMode] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(true);
 
   // Unified Apple Spotlight command bar
   const [commandMode, setCommandMode] = useState<CommandMode>("search");
@@ -190,6 +191,13 @@ export default function YouTubeHomePage() {
     () => filteredAssets.filter((a) => a.mediaKind === "short"),
     [filteredAssets],
   );
+
+  const nextWatchAsset = useMemo(() => {
+    if (!activeAsset || filteredAssets.length <= 1) return null;
+    const idx = filteredAssets.findIndex((a) => a.id === activeAsset.id);
+    if (idx < 0) return filteredAssets[0] || null;
+    return filteredAssets[(idx + 1) % filteredAssets.length] || null;
+  }, [activeAsset, filteredAssets]);
 
   async function openInPlayer(asset: MediaAsset) {
     setActiveAsset(asset);
@@ -758,7 +766,13 @@ export default function YouTubeHomePage() {
                       asset={activeAsset}
                       ffmpegAvailable={ffmpegAvailable}
                       theaterMode={theaterMode}
+                      nextAsset={nextWatchAsset}
+                      autoAdvance={autoAdvance}
                       onToggleTheater={() => setTheaterMode((t) => !t)}
+                      onToggleAutoAdvance={() => setAutoAdvance((v) => !v)}
+                      onNextVideo={() => {
+                        if (nextWatchAsset) void openInPlayer(nextWatchAsset);
+                      }}
                       onAssetCreated={(created) => {
                         setActiveAsset(created);
                         void loadHome();

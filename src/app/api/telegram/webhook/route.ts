@@ -58,9 +58,19 @@ export async function POST(req: NextRequest) {
       for (const chunk of chunks) {
         await sendTelegramMessage(chunk, token, ownerChatId);
       }
+    } else if (cmd.startsWith("/top")) {
+      const summary = getAnalyticsSummary();
+      const topLines = summary.topMedia.length
+        ? summary.topMedia.map((m, i) => `${i + 1}. ${m.title} (${m.watches} watches)`)
+        : ["No watched media recorded yet."];
+      await sendTelegramMessage(
+        `<b>Top Watched Media</b>\n${topLines.join("\n")}`,
+        token,
+        ownerChatId,
+      );
     } else if (cmd.startsWith("/start") || cmd.startsWith("/help")) {
       await sendTelegramMessage(
-        "<b>OmniPulse Private Bot</b>\nCommands:\n/visitors — Live visitor list & history\n/history — Recent visitor activity\n/stats — Summary counts",
+        "<b>OmniPulse Private Bot</b>\nCommands:\n/visitors — Live visitor list & history\n/history — Recent visitor activity\n/top — Top watched videos\n/stats — Summary counts",
         token,
         ownerChatId,
       );

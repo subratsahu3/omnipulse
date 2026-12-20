@@ -26,11 +26,13 @@ import {
 import {
   clearAnalyticsEvents,
   escapeTelegramHtml,
+  exportVisitorCsv,
   formatTelegramVisitorReport,
   getAnalyticsSummary,
   maskClientIp,
   parseUserAgentSummary,
   recordVisitorEvent,
+  resolveVisitorRegion,
 } from "../src/lib/services/analytics-service";
 import {
   getConfigStatus,
@@ -431,6 +433,27 @@ test("Visitor FingerprintJS telemetry, IP masking, and analytics summary work", 
   assert.equal(summary.visitors[0].visitorId, "fp_testvisitor01");
   assert.equal(summary.visitors[0].lastMediaTitle, "Big Buck Bunny 4K");
   assert.equal(summary.visitors[0].ipMasked, "198.51.x.x");
+  assert.equal(summary.visitors[0].region, "Kolkata (Asia)");
+  assert.equal(summary.hourlyActivity.length, 12);
+  assert.equal(summary.topMedia[0].title, "Big Buck Bunny 4K");
+  assert.equal(summary.topMedia[0].watches, 1);
+
+  assert.equal(
+    resolveVisitorRegion({
+      countryHeader: "in",
+      cityHeader: "Mumbai",
+      timezone: "Asia/Kolkata",
+    }),
+    "Mumbai, IN",
+  );
+
+  recordVisitorEvent({
+    visitorId: "=cmd|test",
+    eventType: "visit",
+    pagePath: "/",
+  });
+  const csv = exportVisitorCsv();
+  assert.ok(csv.includes("\"'=cmd|test\""));
 
   const reportChunks = formatTelegramVisitorReport(summary);
   assert.ok(reportChunks.length >= 1);

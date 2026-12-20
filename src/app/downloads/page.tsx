@@ -5,7 +5,9 @@ import {
   Download,
   Film,
   Link2,
+  ListChecks,
   Music2,
+  Plus,
   ShieldCheck,
   Trash2,
   Upload,
@@ -13,6 +15,14 @@ import {
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { PlatformBadge } from "@/components/PlatformIcon";
+import {
+  clearCompletedDownloadJobs,
+  enqueueDownloadJob,
+  getDownloadQueue,
+  removeDownloadJob,
+  updateDownloadJobStatus,
+  type DownloadQueueItem,
+} from "@/lib/download-queue";
 import { formatRelativeTime } from "@/lib/format";
 import type { MediaAsset, MediaLicenseType, PlatformId } from "@/lib/types";
 
@@ -33,6 +43,8 @@ export default function DownloadsPage() {
   const [directLicense, setDirectLicense] =
     useState<MediaLicenseType>("creator-owned");
   const [busy, setBusy] = useState(false);
+  const [queue, setQueue] = useState<DownloadQueueItem[]>([]);
+  const [runningBatch, setRunningBatch] = useState(false);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(
     null,
   );
@@ -68,10 +80,42 @@ export default function DownloadsPage() {
   }, []);
 
   useEffect(() => {
+    const syncQueue = () => setQueue(getDownloadQueue());
+    syncQueue();
     const handler = () => loadDownloadable();
     window.addEventListener("omnipulse:synced", handler);
-    return () => window.removeEventListener("omnipulse:synced", handler);
+    window.addEventListener("omnipulse:dl-queue-changed", syncQueue);
+    return () => {
+      window.removeEventListener("omnipulse:synced", handler);
+      window.removeEventListener("omnipulse:dl-queue-changed", syncQueue);
+    };
   }, [loadDownloadable]);
+
+  async function runBatchQueue() {
+    const pending = getDownloadQueue().filter((q) => q.status === "queued");
+    if (pending.length === 0) return;
+    setRunningBatch(true);
+    try {
+      for (const job of pending) {
+        updateDownloadJobStatus(job.id, "downloading");
+        const url = `/api/media/${job.assetId}/download?format=${encodeURIComponent(job.format)}&quality=${encodeURIComponent(job.quality)}`;
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        await new Promise((r) => setTimeout(r, 700));
+        updateDownloadJobStatus(job.id, "done");
+      }
+      setNotice({
+        type: "ok",
+        text: `Started ${pending.length} queued download(s)`,
+      });
+    } finally {
+      setRunningBatch(false);
+    }
+  }
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
@@ -273,6 +317,76 @@ export default function DownloadsPage() {
         </form>
       </div>
 
+      {/* Batch Download Queue */}
+      {queue.length > 0 && (
+        <div className="liquid-glass rounded-2xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 text-sm font-medium text-[#ededf0]">
+              <ListChecks className="h-4 w-4 text-[#4cc38a]" />
+              <span>Batch download queue</span>
+              <span className="font-mono text-xs tabular-nums text-[#767b89]">
+                {queue.length}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={runningBatch || !queue.some((q) => q.status === "queued")}
+                onClick={() => void runBatchQueue()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#f4f4f6] px-3 text-xs font-medium text-[#0b0c10] hover:bg-white disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {runningBatch ? "Starting downloads" : "Download all queued"}
+              </button>
+              <button
+                type="button"
+                onClick={() => clearCompletedDownloadJobs()}
+                className="liquid-glass-pill h-8 rounded-lg px-2.5 text-xs text-[#9ca0ad] hover:text-white"
+              >
+                Clear done
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {queue.map((job) => (
+              <div
+                key={job.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[#ededf0]">
+                    {job.title}
+                  </div>
+                  <div className="text-[11px] text-[#9ca0ad]">
+                    {job.label} ·{" "}
+                    <span
+                      className={
+                        job.status === "done"
+                          ? "text-[#4cc38a]"
+                          : job.status === "downloading"
+                            ? "text-[#ededf0]"
+                            : "text-[#767b89]"
+                      }
+                    >
+                      {job.status}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeDownloadJob(job.id)}
+                  className="rounded-lg p-1.5 text-[#767b89] hover:text-[#e5484d]"
+                  title="Remove from queue"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Downloadable Assets List */}
       <div className="liquid-glass rounded-2xl p-5">
         <h2 className="mb-4 text-sm font-medium text-[#ededf0]">
@@ -363,6 +477,23 @@ export default function DownloadsPage() {
                       </a>
                     </>
                   )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      enqueueDownloadJob({
+                        assetId: item.id,
+                        title: item.title,
+                        format: "original",
+                        quality: "best",
+                        label: "Best Original",
+                      })
+                    }
+                    className="liquid-glass-pill inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#ededf0]"
+                    title="Queue for batch download"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-[#4cc38a]" />
+                    Queue
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(item.id)}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   ADMIN_SESSION_COOKIE_NAME,
   authenticateAdmin,
+  changeAdminPassword,
   getAdminSessionFromRequest,
   revokeAdminSession,
 } from "@/lib/services/admin-auth-service";
@@ -93,4 +94,48 @@ export async function DELETE(req: NextRequest) {
     maxAge: 0,
   });
   return res;
+}
+
+export async function PATCH(req: NextRequest) {
+  const session = getAdminSessionFromRequest(req);
+  if (!session.authenticated) {
+    return NextResponse.json(
+      { error: "Administrator sign-in required" },
+      { status: 401 },
+    );
+  }
+  try {
+    const body = (await req.json()) as {
+      currentPassword?: string;
+      newPassword?: string;
+    };
+    const updated = changeAdminPassword({
+      userId: session.userId,
+      currentPassword: body.currentPassword || "",
+      newPassword: body.newPassword || "",
+    });
+    if (!updated.ok) {
+      return NextResponse.json(
+        { error: updated.error },
+        { status: updated.status },
+      );
+    }
+    const res = NextResponse.json(
+      { ok: true, username: updated.username },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+    res.cookies.set(ADMIN_SESSION_COOKIE_NAME, updated.token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isSecureCookie(req),
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+    });
+    return res;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid request payload" },
+      { status: 400 },
+    );
+  }
 }

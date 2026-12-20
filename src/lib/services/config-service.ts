@@ -12,7 +12,9 @@ export type SecretKeyName =
   | "ANALYTICS_WEBHOOK_URL"
   | "TELEGRAM_BOT_TOKEN"
   | "TELEGRAM_CHAT_ID"
-  | "TELEGRAM_WEBHOOK_SECRET";
+  | "TELEGRAM_WEBHOOK_SECRET"
+  | "TELEGRAM_DIGEST_INTERVAL_MINUTES"
+  | "TELEGRAM_LAST_DIGEST_AT";
 
 const ALLOWED_KEYS: SecretKeyName[] = [
   "YOUTUBE_CLIENT_ID",
@@ -26,6 +28,8 @@ const ALLOWED_KEYS: SecretKeyName[] = [
   "TELEGRAM_BOT_TOKEN",
   "TELEGRAM_CHAT_ID",
   "TELEGRAM_WEBHOOK_SECRET",
+  "TELEGRAM_DIGEST_INTERVAL_MINUTES",
+  "TELEGRAM_LAST_DIGEST_AT",
 ];
 
 export function isAllowedSecretKey(key: string): key is SecretKeyName {
@@ -92,5 +96,11 @@ export function getConfigStatus(): Record<SecretKeyName, boolean> {
     TELEGRAM_BOT_TOKEN: Boolean(getRuntimeSecret("TELEGRAM_BOT_TOKEN")),
     TELEGRAM_CHAT_ID: Boolean(getRuntimeSecret("TELEGRAM_CHAT_ID")),
     TELEGRAM_WEBHOOK_SECRET: Boolean(getRuntimeSecret("TELEGRAM_WEBHOOK_SECRET")),
+    TELEGRAM_DIGEST_INTERVAL_MINUTES: Boolean(
+      getRuntimeSecret("TELEGRAM_DIGEST_INTERVAL_MINUTES"),
+    ),
+    TELEGRAM_LAST_DIGEST_AT: Boolean(
+      getRuntimeSecret("TELEGRAM_LAST_DIGEST_AT"),
+    ),
   };
 }

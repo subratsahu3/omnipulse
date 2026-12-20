@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { getDb } from "../db";
-import { getRuntimeSecret } from "./config-service";
+import { getRuntimeSecret, setRuntimeSecrets } from "./config-service";
 import { isSafePublicHttpUrl } from "./media-service";
 
 export type VisitorEventType =
@@ -26,6 +26,7 @@ export interface VisitorEventRecord {
   language: string;
   referrer: string;
   ipMasked: string;
+  region: string;
   sourceHost: string;
   createdAt: string;
 }
@@ -42,12 +43,25 @@ export interface UniqueVisitorSummary {
   timezone: string;
   referrer: string;
   ipMasked: string;
+  region: string;
   lastPage: string;
   lastMediaTitle: string;
   lastEventType: VisitorEventType;
   firstSeenAt: string;
   lastSeenAt: string;
   isLive: boolean;
+}
+
+export interface HourlyActivityPoint {
+  hourLabel: string;
+  visits: number;
+  watches: number;
+  isCurrent: boolean;
+}
+
+export interface TopMediaStat {
+  title: string;
+  watches: number;
 }
 
 export interface AnalyticsSummary {
@@ -61,6 +75,9 @@ export interface AnalyticsSummary {
   telegramConfigured: boolean;
   telegramTokenSaved: boolean;
   telegramChatSaved: boolean;
+  telegramDigestIntervalMinutes: number;
+  hourlyActivity: HourlyActivityPoint[];
+  topMedia: TopMediaStat[];
   activeWatchers: UniqueVisitorSummary[];
   visitors: UniqueVisitorSummary[];
   recentEvents: VisitorEventRecord[];
@@ -437,6 +454,102 @@ async function dispatchWebhookPayload(
   }
 }
 
+export function resolveVisitorRegion(params: {
+  countryHeader?: string;
+  cityHeader?: string;
+  timezone?: string;
+}): string {
+  const city = sanitizeShort(params.cityHeader, 60);
+  const country = sanitizeShort(params.countryHeader, 16).toUpperCase();
+  if (city && country) return `${city}, ${country}`;
+  if (country) return country;
+  const tz = sanitizeShort(params.timezone, 64);
+  if (tz && tz.includes("/")) {
+    const parts = tz.split("/");
+    return `${parts[parts.length - 1].replace(/_/g, " ")} (${parts[0]})`;
+  }
+  return tz || "Unknown";
+}
+
+function maybeRunScheduledTelegramDigest(token: string, chatId: string): void {
+  const rawInterval = Number(
+    getRuntimeSecret("TELEGRAM_DIGEST_INTERVAL_MINUTES") || "0",
+  );
+  if (!Number.isFinite(rawInterval) || rawInterval <= 0) return;
+
+  const lastSentRaw = getRuntimeSecret("TELEGRAM_LAST_DIGEST_AT");
+  const lastMs = lastSentRaw ? Date.parse(lastSentRaw) : 0;
+  const nowMs = Date.now();
+  if (Number.isFinite(lastMs) && nowMs - lastMs < rawInterval * 60_000) {
+    return;
+  }
+
+  try {
+    setRuntimeSecrets({ TELEGRAM_LAST_DIGEST_AT: new Date(nowMs).toISOString() });
+  } catch {
+    // ignore transient db write issues
+  }
+  const summary = getAnalyticsSummary();
+  const chunks = formatTelegramVisitorReport(summary);
+  if (chunks[0]) {
+    void sendTelegramMessage(chunks[0], token, chatId);
+  }
+}
+
+export function exportVisitorCsv(): string {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT * FROM visitor_events ORDER BY created_at DESC LIMIT 1000")
+    .all() as unknown as RawEventRow[];
+
+  const csvCell = (val: unknown) => {
+    let str = String(val ?? "").replace(/[\r\n]+/g, " ").trim();
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+
+  const headers = [
+    "created_at",
+    "visitor_id",
+    "event_type",
+    "page_path",
+    "media_title",
+    "platform",
+    "device_type",
+    "os",
+    "browser",
+    "region",
+    "ip_masked",
+    "timezone",
+    "source_host",
+  ];
+  const lines = [headers.join(",")];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.created_at,
+        r.visitor_id,
+        r.event_type,
+        r.page_path,
+        r.media_title,
+        r.platform,
+        r.device_type,
+        r.os,
+        r.browser,
+        r.region || "",
+        r.ip_masked,
+        r.timezone,
+        r.source_host,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return lines.join("\n");
+}
+
 export function recordVisitorEvent(input: {
   visitorId: string;
   eventType?: string;
@@ -450,6 +563,8 @@ export function recordVisitorEvent(input: {
   language?: string;
   referrer?: string;
   ip?: string;
+  countryHeader?: string;
+  cityHeader?: string;
   sourceHost?: string;
 }): VisitorEventRecord {
   const db = getDb();
@@ -471,6 +586,11 @@ export function recordVisitorEvent(input: {
   const language = sanitizeShort(input.language, 24);
   const referrer = sanitizeShort(input.referrer, 240);
   const ipMasked = maskClientIp(input.ip || "");
+  const region = resolveVisitorRegion({
+    countryHeader: input.countryHeader,
+    cityHeader: input.cityHeader,
+    timezone,
+  });
   const sourceHost = sanitizeShort(input.sourceHost, 120) || "localhost";
   const createdAt = new Date().toISOString();
 
@@ -478,8 +598,8 @@ export function recordVisitorEvent(input: {
     INSERT INTO visitor_events (
       id, visitor_id, event_type, page_path, media_title, media_id, platform,
       browser, os, device_type, screen_size, timezone, language, referrer,
-      ip_masked, source_host, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ip_masked, region, source_host, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     visitorId,
@@ -496,6 +616,7 @@ export function recordVisitorEvent(input: {
     language,
     referrer,
     ipMasked,
+    region,
     sourceHost,
     createdAt,
   );
@@ -576,11 +697,13 @@ export function recordVisitorEvent(input: {
         `Action: ${escapeTelegramHtml(actionDesc)}`,
         `Host: ${escapeTelegramHtml(sourceHost)} | IP: <code>${escapeTelegramHtml(ipMasked)}</code>`,
         timezone ? `Timezone: ${escapeTelegramHtml(timezone)}` : "",
+        region ? `Region: ${escapeTelegramHtml(region)}` : "",
       ]
         .filter(Boolean)
         .join("\n");
       void sendTelegramMessage(tgHtml, tgToken, tgChatId);
     }
+    maybeRunScheduledTelegramDigest(tgToken, tgChatId);
   }
 
   return {
@@ -599,6 +722,7 @@ export function recordVisitorEvent(input: {
     language,
     referrer,
     ipMasked,
+    region,
     sourceHost,
     createdAt,
   };
@@ -640,6 +764,7 @@ interface RawEventRow {
   language: string;
   referrer: string;
   ip_masked: string;
+  region?: string;
   source_host: string;
   created_at: string;
 }
@@ -663,11 +788,28 @@ export function getAnalyticsSummary(): AnalyticsSummary {
   const todayPrefix = new Date().toISOString().slice(0, 10);
 
   const visitorMap = new Map<string, UniqueVisitorSummary>();
+  const mediaWatchCounts = new Map<string, number>();
   let todayVisits = 0;
   let watchesCount = 0;
   let downloadsCount = 0;
 
-  const recentEvents: VisitorEventRecord[] = rows.slice(0, 50).map((r) => ({
+  // Build 12 hourly activity buckets ending at the current UTC hour
+  const nowHourMs = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const hourlyMap = new Map<string, HourlyActivityPoint>();
+  const hourlyKeys: string[] = [];
+  for (let i = 11; i >= 0; i--) {
+    const dt = new Date(nowHourMs - i * 3_600_000);
+    const isoHour = dt.toISOString().slice(0, 13);
+    hourlyKeys.push(isoHour);
+    hourlyMap.set(isoHour, {
+      hourLabel: `${String(dt.getHours()).padStart(2, "0")}:00`,
+      visits: 0,
+      watches: 0,
+      isCurrent: i === 0,
+    });
+  }
+
+  const recentEvents: VisitorEventRecord[] = rows.slice(0, 80).map((r) => ({
     id: r.id,
     visitorId: r.visitor_id,
     eventType: r.event_type,
@@ -683,6 +825,7 @@ export function getAnalyticsSummary(): AnalyticsSummary {
     language: r.language,
     referrer: r.referrer,
     ipMasked: r.ip_masked,
+    region: r.region || resolveVisitorRegion({ timezone: r.timezone }),
     sourceHost: r.source_host,
     createdAt: r.created_at,
   }));
@@ -691,11 +834,22 @@ export function getAnalyticsSummary(): AnalyticsSummary {
     if (r.created_at.startsWith(todayPrefix) && r.event_type === "visit") {
       todayVisits++;
     }
-    if (r.event_type === "watch") watchesCount++;
+    if (r.event_type === "watch") {
+      watchesCount++;
+      const label = (r.media_title || r.media_id || "Untitled stream").trim();
+      mediaWatchCounts.set(label, (mediaWatchCounts.get(label) || 0) + 1);
+    }
     if (r.event_type === "download" || r.event_type === "apk_download") {
       downloadsCount++;
     }
 
+    const bucket = hourlyMap.get(r.created_at.slice(0, 13));
+    if (bucket) {
+      if (r.event_type === "watch") bucket.watches += 1;
+      else bucket.visits += 1;
+    }
+
+    const resolvedReg = r.region || resolveVisitorRegion({ timezone: r.timezone });
     const existing = visitorMap.get(r.visitor_id);
     if (!existing) {
       visitorMap.set(r.visitor_id, {
@@ -711,6 +865,7 @@ export function getAnalyticsSummary(): AnalyticsSummary {
         timezone: r.timezone,
         referrer: r.referrer,
         ipMasked: r.ip_masked,
+        region: resolvedReg,
         lastPage: r.page_path,
         lastMediaTitle: r.media_title,
         lastEventType: r.event_type,
@@ -724,6 +879,12 @@ export function getAnalyticsSummary(): AnalyticsSummary {
       if (r.event_type === "download" || r.event_type === "apk_download") {
         existing.downloadsCount++;
       }
+      if ((!existing.region || existing.region === "Unknown") && resolvedReg && resolvedReg !== "Unknown") {
+        existing.region = resolvedReg;
+      }
+      if (!existing.timezone && r.timezone) {
+        existing.timezone = r.timezone;
+      }
       if (r.created_at < existing.firstSeenAt) {
         existing.firstSeenAt = r.created_at;
       }
@@ -735,9 +896,17 @@ export function getAnalyticsSummary(): AnalyticsSummary {
   const activeWatchers = visitors
     .filter((v) => v.isLive || v.lastEventType === "watch")
     .slice(0, 12);
+  const hourlyActivity = hourlyKeys.map((k) => hourlyMap.get(k)!);
+  const topMedia: TopMediaStat[] = Array.from(mediaWatchCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([title, watches]) => ({ title, watches }));
 
   const tgTokenSaved = Boolean(getRuntimeSecret("TELEGRAM_BOT_TOKEN"));
   const tgChatSaved = Boolean(getRuntimeSecret("TELEGRAM_CHAT_ID"));
+  const intervalNum = Number(
+    getRuntimeSecret("TELEGRAM_DIGEST_INTERVAL_MINUTES") || "0",
+  );
 
   return {
     liveNowCount,
@@ -750,6 +919,9 @@ export function getAnalyticsSummary(): AnalyticsSummary {
     telegramConfigured: tgTokenSaved && tgChatSaved,
     telegramTokenSaved: tgTokenSaved,
     telegramChatSaved: tgChatSaved,
+    telegramDigestIntervalMinutes: Number.isFinite(intervalNum) ? intervalNum : 0,
+    hourlyActivity,
+    topMedia,
     activeWatchers,
     visitors,
     recentEvents,

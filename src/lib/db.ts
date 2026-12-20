@@ -158,6 +158,15 @@ function initSchema(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
   `);
+
+  const cols = db
+    .prepare("PRAGMA table_info(visitor_events)")
+    .all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === "region")) {
+    db.exec(
+      "ALTER TABLE visitor_events ADD COLUMN region TEXT NOT NULL DEFAULT '';",
+    );
+  }
 }
 
 export function getDb(): DatabaseSync {

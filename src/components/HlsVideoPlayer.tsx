@@ -35,6 +35,7 @@ export function HlsVideoPlayer({
   poster,
   className = "aspect-video w-full bg-black",
   onProgress,
+  onEnded,
   initialTime = 0,
   autoPlay = false,
 }: {
@@ -44,9 +45,11 @@ export function HlsVideoPlayer({
   initialTime?: number;
   autoPlay?: boolean;
   onProgress?: (currentTime: number, duration: number | null) => void;
+  onEnded?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const lastSavedRef = useRef(0);
@@ -61,6 +64,9 @@ export function HlsVideoPlayer({
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState<number>(1);
   const [showRates, setShowRates] = useState(false);
+  const [hlsLevels, setHlsLevels] = useState<Array<{ index: number; label: string }>>([]);
+  const [activeLevel, setActiveLevel] = useState<number>(-1);
+  const [showQualities, setShowQualities] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
@@ -74,6 +80,7 @@ export function HlsVideoPlayer({
       if (v && !v.paused && !scrubbing) {
         setControlsVisible(false);
         setShowRates(false);
+        setShowQualities(false);
       }
     }, 2600);
   }, [scrubbing]);
@@ -86,11 +93,21 @@ export function HlsVideoPlayer({
     const isHls = src.toLowerCase().includes(".m3u8");
     setPlaybackError(null);
     setBuffering(true);
+    setHlsLevels([]);
+    setActiveLevel(-1);
 
     if (isHls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true });
+      hlsRef.current = hls;
       hls.loadSource(src);
       hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        const levels = (data.levels || []).map((lvl, idx) => ({
+          index: idx,
+          label: lvl.height ? `${lvl.height}p` : `L${idx + 1}`,
+        }));
+        setHlsLevels(levels);
+      });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (data.fatal) {
           setPlaybackError("Stream failed to load");
@@ -98,6 +115,7 @@ export function HlsVideoPlayer({
         }
       });
     } else {
+      hlsRef.current = null;
       video.src = src;
     }
 
@@ -155,6 +173,7 @@ export function HlsVideoPlayer({
       video.removeEventListener("canplay", onCanPlay);
       video.removeEventListener("error", onError);
       video.removeEventListener("progress", onProgressBuf);
+      hlsRef.current = null;
       if (hls) hls.destroy();
     };
   }, [src, initialTime, autoPlay, scheduleHide]);
@@ -289,6 +308,11 @@ export function HlsVideoPlayer({
         playsInline
         onClick={togglePlay}
         onDoubleClick={toggleFullscreen}
+        onEnded={() => {
+          setPlaying(false);
+          setControlsVisible(true);
+          if (onEnded) onEnded();
+        }}
         onTimeUpdate={(e) => {
           const el = e.currentTarget;
           setCurrentTime(el.currentTime);
@@ -462,9 +486,76 @@ export function HlsVideoPlayer({
               </div>
 
               <div className="relative flex items-center gap-1">
+                {hlsLevels.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowQualities((v) => !v);
+                      setShowRates(false);
+                    }}
+                    className="h-7 rounded-lg px-2 font-mono text-[11px] tabular-nums text-[#9ca0ad] hover:bg-white/10 hover:text-white transition-colors"
+                  >
+                    {activeLevel === -1
+                      ? "Auto"
+                      : hlsLevels.find((l) => l.index === activeLevel)?.label ||
+                        "HD"}
+                  </button>
+                )}
+
+                <AnimatePresence>
+                  {showQualities && hlsLevels.length > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                      transition={{ duration: 0.15 }}
+                      className="liquid-glass-elevated absolute bottom-10 right-24 flex flex-col rounded-xl p-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveLevel(-1);
+                          if (hlsRef.current) hlsRef.current.currentLevel = -1;
+                          setShowQualities(false);
+                        }}
+                        className={`rounded-lg px-3 py-1 text-left font-mono text-xs transition-colors ${
+                          activeLevel === -1
+                            ? "bg-white/15 text-white"
+                            : "text-[#9ca0ad] hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        Auto
+                      </button>
+                      {hlsLevels.map((lvl) => (
+                        <button
+                          key={lvl.index}
+                          type="button"
+                          onClick={() => {
+                            setActiveLevel(lvl.index);
+                            if (hlsRef.current) {
+                              hlsRef.current.currentLevel = lvl.index;
+                            }
+                            setShowQualities(false);
+                          }}
+                          className={`rounded-lg px-3 py-1 text-left font-mono text-xs tabular-nums transition-colors ${
+                            activeLevel === lvl.index
+                              ? "bg-white/15 text-white"
+                              : "text-[#9ca0ad] hover:bg-white/10 hover:text-white"
+                          }`}
+                        >
+                          {lvl.label}
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
                 <button
                   type="button"
-                  onClick={() => setShowRates((v) => !v)}
+                  onClick={() => {
+                    setShowRates((v) => !v);
+                    setShowQualities(false);
+                  }}
                   className="h-7 rounded-lg px-2 font-mono text-[11px] tabular-nums text-[#9ca0ad] hover:bg-white/10 hover:text-white transition-colors"
                 >
                   {rate}x

@@ -16,6 +16,8 @@ const ADMIN_ONLY_KEYS = new Set<SecretKeyName>([
   "TELEGRAM_BOT_TOKEN",
   "TELEGRAM_CHAT_ID",
   "TELEGRAM_WEBHOOK_SECRET",
+  "TELEGRAM_DIGEST_INTERVAL_MINUTES",
+  "TELEGRAM_LAST_DIGEST_AT",
 ]);
 
 export async function POST(req: NextRequest) {

@@ -516,6 +516,7 @@
             <div id="playerAuthor" class="section-sub"></div>
             <div class="theater-actions">
               <button id="playerDownloadBtn" type="button" class="action-btn" style="background:#f4f4f6;color:#0b0c10;font-weight:600;border-color:transparent;" onclick="downloadActiveVideo()">Download</button>
+              <button type="button" class="action-btn" onclick="playNextInQueue()">Next &raquo;</button>
               <button id="favToggleBtn" type="button" class="action-btn" onclick="toggleActiveFavorite()">&#9733; Favorite</button>
               <a id="openOriginalLink" href="#" target="_blank" rel="noreferrer" class="action-btn">Open Original</a>
             </div>
@@ -580,15 +581,19 @@
       <!-- TAB: DOWNLOADS -->
       <section id="tab-downloads" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
         <div class="panel-card">
-          <div class="section-title">Direct Media Downloader</div>
-          <div class="section-sub">Queue direct MP4, WebM, M4A, or MP3 media straight into your phone&apos;s Downloads folder via Android DownloadManager.</div>
+          <div class="section-title">Direct Media Downloader &amp; Batch Queue</div>
+          <div class="section-sub">Queue MP4, WebM, M4A, or MP3 links and download them cleanly via Android DownloadManager.</div>
           <input id="dlUrlInput" class="field" type="url" placeholder="https://example.com/creator-video.mp4" />
           <input id="dlNameInput" class="field" type="text" placeholder="Filename (e.g. mix.mp4)" />
-          <button type="button" class="primary-btn" onclick="triggerAndroidDownload()">Save to Phone Downloads</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="primary-btn" style="flex:1;" onclick="triggerAndroidDownload()">Download Now</button>
+            <button type="button" class="action-btn" onclick="queueBatchDownload()">+ Add to Queue</button>
+            <button type="button" class="action-btn" onclick="runBatchAndroidDownloads()">Run Queue</button>
+          </div>
         </div>
 
         <div class="panel-card">
-          <div class="section-title">Saved Downloads History</div>
+          <div class="section-title">Batch Queue &amp; Saved Downloads</div>
           <div id="downloadsList" style="display:flex; flex-direction:column; gap:8px;"></div>
         </div>
       </section>
@@ -610,9 +615,12 @@
 
         <div class="panel-card">
           <div class="section-title">Connect Self-Hosted OmniPulse Server (Optional)</div>
-          <div class="section-sub">Want full ffmpeg audio transcodes or Creator Vault from your PC? Enter its LAN URL below.</div>
+          <div class="section-sub">Connect your OmniPulse web server for ffmpeg audio/720p exports and Private Admin Visitor / Telegram alerts.</div>
           <input id="serverUrlInput" class="field" type="url" placeholder="http://192.168.1.50:3010" />
-          <button type="button" class="action-btn" onclick="openHostedServer()">Open Hosted Web App</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="action-btn" style="flex:1;" onclick="openHostedServer('')">Open Hosted Web App</button>
+            <button type="button" class="action-btn" onclick="openHostedServer('/analytics')">Private Admin &amp; Visitors</button>
+          </div>
         </div>
 
         <div class="panel-card">
@@ -1283,7 +1291,51 @@
       showNotice(state.customNode ? "Saved custom node: " + state.customNode : "Using automatic global failover.");
     }
 
-    function openHostedServer() {
+    function playNextInQueue() {
+      const list = filteredFeedVideos();
+      if (!list.length) return;
+      if (!state.activeVideo) { playItem(list[0]); return; }
+      const idx = list.findIndex((v) => v.videoId === state.activeVideo.videoId);
+      const next = list[idx < 0 ? 0 : (idx + 1) % list.length];
+      if (next) playItem(next);
+    }
+
+    function queueBatchDownload() {
+      const url = document.getElementById("dlUrlInput").value.trim();
+      const name = document.getElementById("dlNameInput").value.trim() || ("omnipulse_" + Date.now() + ".mp4");
+      if (!url) { showNotice("Paste a direct media URL first."); return; }
+      state.downloads.unshift({ fileName: name, url, at: "Queued", status: "queued" });
+      document.getElementById("dlUrlInput").value = "";
+      document.getElementById("dlNameInput").value = "";
+      persist();
+      renderDownloads();
+      showNotice("Added to batch download queue: " + name);
+    }
+
+    function runBatchAndroidDownloads() {
+      const queued = state.downloads.filter((d) => d.status === "queued" && d.url);
+      if (!queued.length) { showNotice("No pending items in batch queue."); return; }
+      if (!(bridge && typeof bridge.downloadMedia === "function")) {
+        showNotice("Native DownloadManager runs inside the Android APK.");
+        return;
+      }
+      let started = 0;
+      for (const d of queued) {
+        try {
+          const res = JSON.parse(bridge.downloadMedia(d.url, d.fileName));
+          if (res.ok) {
+            d.status = "done";
+            d.at = new Date().toLocaleTimeString();
+            started++;
+          }
+        } catch (_) {}
+      }
+      persist();
+      renderDownloads();
+      showNotice("Started " + started + " download(s) via Android DownloadManager.");
+    }
+
+    function openHostedServer(subPath) {
       const url = document.getElementById("serverUrlInput").value.trim();
       if (!url || !/^https?:\/\//i.test(url)) {
         showNotice("Enter a valid http:// or https:// OmniPulse server URL.");
@@ -1291,7 +1343,8 @@
       }
       state.serverUrl = url;
       persist();
-      window.location.href = url;
+      const cleanBase = url.replace(/\/$/, "");
+      window.location.href = cleanBase + (subPath || "");
     }
 
     // Optional TUI Drawer

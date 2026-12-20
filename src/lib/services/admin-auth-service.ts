@@ -174,3 +174,49 @@ export function revokeAdminSession(userId: string): void {
     "UPDATE admin_users SET session_version = session_version + 1, updated_at = ? WHERE id = ?",
   ).run(new Date().toISOString(), userId);
 }
+
+export function changeAdminPassword(params: {
+  userId: string;
+  currentPassword: string;
+  newPassword: string;
+}):
+  | { ok: true; username: string; token: string }
+  | { ok: false; status: number; error: string } {
+  if (!params.newPassword || params.newPassword.length < 8) {
+    return {
+      ok: false,
+      status: 400,
+      error: "New password must be at least 8 characters",
+    };
+  }
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM admin_users WHERE id = ? LIMIT 1")
+    .get(params.userId) as AdminUserRow | undefined;
+
+  if (!row || !verifyPasswordScrypt(params.currentPassword, row.password_hash)) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Current password is incorrect",
+    };
+  }
+
+  const nextHash = hashPasswordScrypt(params.newPassword);
+  const nextVer = row.session_version + 1;
+  const nowMs = Date.now();
+  db.prepare(
+    "UPDATE admin_users SET password_hash = ?, session_version = ?, updated_at = ? WHERE id = ?",
+  ).run(nextHash, nextVer, new Date(nowMs).toISOString(), row.id);
+
+  const token = signAdminSessionToken({
+    sub: row.id,
+    username: row.username,
+    role: "admin",
+    ver: nextVer,
+    iat: nowMs,
+    exp: nowMs + SESSION_TTL_MS,
+  });
+
+  return { ok: true, username: row.username, token };
+}
