@@ -54,3 +54,8 @@ android-tui/local.properties
 *.aab
 *.jks
 *.keystore
+
+# Security & cache hygiene
+__pycache__/
+*.py[cod]
+security-artifacts/
